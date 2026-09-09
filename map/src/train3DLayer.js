@@ -61,9 +61,12 @@ export function createTrain3DLayer(map, animation) {
   let scene = null;
   let renderer = null;
   let camera = null;
-  let trainMesh = null;
+  let templateMesh = null;
   let loading = false;
+  // Terminal: set once WebGL or the module load fails, so render() stops retrying.
+  let unavailable = false;
   let positions = [];
+  const meshesByTrip = new Map();
 
   function isActive() {
     return map.getZoom() >= train3DZoomThreshold;
@@ -85,7 +88,7 @@ export function createTrain3DLayer(map, animation) {
     loading = true;
     return loadThree()
       .then((THREE) =>
-        loadTrainMesh(THREE).then((mesh) => {
+        loadTrainMesh(THREE).then((template) => {
           const { x: width, y: height } = map.getSize();
           scene = new THREE.Scene();
           camera = new THREE.OrthographicCamera(0, width, 0, height, -1000, 1000);
@@ -95,11 +98,9 @@ export function createTrain3DLayer(map, animation) {
           light.position.set(-1, -1, 1);
           scene.add(light);
 
-          trainMesh = mesh;
           // Screen-space Y grows downward; flip so the model is not upside down.
-          trainMesh.scale.y *= -1;
-          trainMesh.visible = false;
-          scene.add(trainMesh);
+          template.scale.y *= -1;
+          templateMesh = template;
 
           renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
           renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -107,7 +108,8 @@ export function createTrain3DLayer(map, animation) {
         })
       )
       .catch(() => {
-        // WebGL unavailable or CDN unreachable: the 2D marker stays, nothing else breaks.
+        // WebGL unavailable or CDN unreachable: the 2D markers stay, nothing else breaks.
+        unavailable = true;
         canvas.remove();
       })
       .finally(() => {
@@ -115,24 +117,53 @@ export function createTrain3DLayer(map, animation) {
       });
   }
 
-  function render() {
-    const active = isActive();
-    canvas.style.display = active ? 'block' : 'none';
-    animation.setMarkersHidden(active && positions.length > 0 && Boolean(trainMesh));
+  // One mesh per active trip, so no train vanishes when the 2D markers are hidden.
+  function syncMeshes() {
+    const activeTripIds = new Set(positions.map((position) => position.tripId));
+    meshesByTrip.forEach((mesh, tripId) => {
+      if (activeTripIds.has(tripId)) return;
+      scene.remove(mesh);
+      meshesByTrip.delete(tripId);
+    });
 
-    if (!active) return;
-    if (!scene) {
-      ensureScene().then(render);
+    positions.forEach((position) => {
+      let mesh = meshesByTrip.get(position.tripId);
+      if (!mesh) {
+        mesh = templateMesh.clone(true);
+        scene.add(mesh);
+        meshesByTrip.set(position.tripId, mesh);
+      }
+      const point = map.latLngToContainerPoint(position.latLng);
+      mesh.position.set(point.x, point.y, 0);
+    });
+  }
+
+  function render() {
+    if (unavailable) {
+      animation.setMarkersHidden(false);
       return;
     }
-    if (!renderer || !trainMesh) return;
 
-    const [first] = positions;
-    trainMesh.visible = Boolean(first);
-    if (first) {
-      const point = map.latLngToContainerPoint(first.latLng);
-      trainMesh.position.set(point.x, point.y, 0);
+    const active = isActive();
+    if (!active) {
+      canvas.style.display = 'none';
+      animation.setMarkersHidden(false);
+      return;
     }
+
+    if (!scene) {
+      animation.setMarkersHidden(false);
+      if (!loading) {
+        ensureScene().then(() => {
+          if (!unavailable) render();
+        });
+      }
+      return;
+    }
+
+    canvas.style.display = 'block';
+    animation.setMarkersHidden(positions.length > 0);
+    syncMeshes();
     renderer.render(scene, camera);
   }
 

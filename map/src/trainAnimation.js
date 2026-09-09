@@ -5,13 +5,40 @@
 // no such feed exists (README.md). When Phase 3 produces real rider-reported positions,
 // replace positionForTrip()'s time source; the trail rendering below is unchanged by that.
 
-import { getScheduledTrips, getStopsForRoute } from './dataService.js';
+import { getScheduledTrips, getStopsForRoute, getCalendar } from './dataService.js';
 import { trailDistanceMeters, trailColor, trailWidth, animationTickMs, scheduleUtcOffsetMinutes } from './config.js';
 
+function toLocal(date) {
+  return new Date(date.getTime() + scheduleUtcOffsetMinutes * 60 * 1000);
+}
+
 function secondsSinceMidnightLocal(date) {
-  const localMs = date.getTime() + scheduleUtcOffsetMinutes * 60 * 1000;
-  const secondsInDay = Math.floor(localMs / 1000) % 86400;
-  return secondsInDay;
+  return Math.floor(toLocal(date).getTime() / 1000) % 86400;
+}
+
+const WEEKDAY_FIELDS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+
+// GTFS calendar dates are YYYYMMDD, compared as integers against today's local date.
+function localDateNumber(date) {
+  const local = toLocal(date);
+  return local.getUTCFullYear() * 10000 + (local.getUTCMonth() + 1) * 100 + local.getUTCDate();
+}
+
+// service_ids running today. A service with no calendar row is not assumed to run —
+// an unknown service is missing data, not an active one.
+function serviceIdsActiveOn(calendar, date) {
+  const today = localDateNumber(date);
+  const weekdayField = WEEKDAY_FIELDS[toLocal(date).getUTCDay()];
+  return new Set(
+    calendar
+      .filter((service) => {
+        const start = Number(service.start_date);
+        const end = Number(service.end_date);
+        if (Number.isNaN(start) || Number.isNaN(end)) return false;
+        return service[weekdayField] === '1' && today >= start && today <= end;
+      })
+      .map((service) => service.service_id)
+  );
 }
 
 // GTFS allows hours past 24 for trips running after midnight.
@@ -68,8 +95,11 @@ function pathBetweenDistances(geometry, fromMeters, toMeters) {
   return points.filter(Boolean);
 }
 
-// Along-track distance of a trip right now, or null when the trip is not in progress.
-// A trip only counts as in progress between its first departure and its last arrival.
+// Along-track position of a trip right now as { meters, direction }, or null when the
+// trip is not in progress. direction is +1 when the trip runs toward increasing
+// along-track distance and -1 for the return working, so the trail can be drawn behind
+// the train either way. A trip only counts as in progress between its first departure
+// and its last arrival.
 function positionForTrip(trip, geometry, nowSeconds) {
   const stops = trip.stops
     .map((stop) => ({
@@ -87,29 +117,34 @@ function positionForTrip(trip, geometry, nowSeconds) {
   for (let index = 0; index < stops.length - 1; index += 1) {
     const current = stops[index];
     const next = stops[index + 1];
-    if (nowSeconds <= current.departureSeconds) return geometry.cumulative[current.pathIndex];
+    const from = geometry.cumulative[current.pathIndex];
+    const to = geometry.cumulative[next.pathIndex];
+    const direction = to >= from ? 1 : -1;
+
+    if (nowSeconds <= current.departureSeconds) return { meters: from, direction };
     if (nowSeconds < next.arrivalSeconds) {
       const span = next.arrivalSeconds - current.departureSeconds;
       const fraction = span <= 0 ? 0 : (nowSeconds - current.departureSeconds) / span;
-      const from = geometry.cumulative[current.pathIndex];
-      const to = geometry.cumulative[next.pathIndex];
-      return from + (to - from) * fraction;
+      return { meters: from + (to - from) * fraction, direction };
     }
-    if (nowSeconds <= next.departureSeconds) return geometry.cumulative[next.pathIndex];
+    if (nowSeconds <= next.departureSeconds) return { meters: to, direction };
   }
   return null;
 }
 
 const TRAIL_SEGMENTS = 6;
 
-function drawTrail(layer, geometry, headMeters) {
-  const tailMeters = Math.max(0, headMeters - trailDistanceMeters);
+// The trail is laid behind the train relative to its direction of travel.
+function drawTrail(layer, geometry, headMeters, direction) {
+  const tailMeters = Math.min(Math.max(headMeters - direction * trailDistanceMeters, 0), geometry.totalMeters);
   const step = (headMeters - tailMeters) / TRAIL_SEGMENTS;
-  if (step <= 0) return;
+  if (step === 0) return;
 
   // Oldest segment faintest, segment nearest the train strongest.
   for (let index = 0; index < TRAIL_SEGMENTS; index += 1) {
-    const segmentPoints = pathBetweenDistances(geometry, tailMeters + step * index, tailMeters + step * (index + 1));
+    const edgeA = tailMeters + step * index;
+    const edgeB = tailMeters + step * (index + 1);
+    const segmentPoints = pathBetweenDistances(geometry, Math.min(edgeA, edgeB), Math.max(edgeA, edgeB));
     if (segmentPoints.length < 2) continue;
     L.polyline(segmentPoints, {
       color: trailColor,
@@ -129,13 +164,17 @@ export function startTrainAnimation(map) {
   let markersHidden = false;
   let timer = null;
 
-  return getScheduledTrips().then((trips) => {
+  return Promise.all([getScheduledTrips(), getCalendar()]).then(([allTrips, calendar]) => {
+    const activeServiceIds = serviceIdsActiveOn(calendar, new Date());
+    const trips = allTrips.filter((trip) => activeServiceIds.has(trip.serviceId));
     const routeIds = [...new Set(trips.map((trip) => trip.routeId))];
 
     return Promise.all(routeIds.map((routeId) => buildRouteGeometry(routeId))).then((geometries) => {
       const geometryByRoute = new Map(routeIds.map((routeId, index) => [routeId, geometries[index]]));
 
-      function tick() {
+      // notify=false is used when only marker visibility changed, so redrawing cannot
+      // publish another position update back to subscribers.
+      function tick(notify = true) {
         layer.clearLayers();
         const nowSeconds = secondsSinceMidnightLocal(new Date());
         const positions = [];
@@ -144,14 +183,14 @@ export function startTrainAnimation(map) {
           const geometry = geometryByRoute.get(trip.routeId);
           if (!geometry || geometry.latLngs.length < 2) return;
 
-          const headMeters = positionForTrip(trip, geometry, nowSeconds);
+          const position = positionForTrip(trip, geometry, nowSeconds);
           // Trip finished or not started: nothing is drawn, so no trail is left behind.
-          if (headMeters === null) return;
+          if (position === null) return;
 
-          const headPoint = pointAtDistance(geometry, headMeters);
+          const headPoint = pointAtDistance(geometry, position.meters);
           if (!headPoint) return;
 
-          drawTrail(layer, geometry, headMeters);
+          drawTrail(layer, geometry, position.meters, position.direction);
           if (!markersHidden) {
             L.circleMarker(headPoint, {
               radius: 6,
@@ -164,7 +203,7 @@ export function startTrainAnimation(map) {
           positions.push({ tripId: trip.tripId, routeId: trip.routeId, latLng: headPoint });
         });
 
-        subscribers.forEach((subscriber) => subscriber(positions));
+        if (notify) subscribers.forEach((subscriber) => subscriber(positions));
       }
 
       tick();
@@ -172,14 +211,16 @@ export function startTrainAnimation(map) {
 
       return {
         layer,
-        hasScheduleData: trips.length > 0,
+        hasScheduleData: allTrips.length > 0,
+        hasServiceToday: trips.length > 0,
         subscribe(callback) {
           subscribers.push(callback);
         },
         // Used by the 3D layer, which draws its own train past the zoom threshold.
         setMarkersHidden(hidden) {
+          if (markersHidden === hidden) return;
           markersHidden = hidden;
-          tick();
+          tick(false);
         },
         stop() {
           if (timer !== null) window.clearInterval(timer);

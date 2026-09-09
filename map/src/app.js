@@ -29,6 +29,8 @@ createMap('map')
       return startTrainAnimation(map).then((animation) => {
         if (!animation.hasScheduleData) {
           showNotice('No schedule data published yet, so no train is shown. Train positions come from this project\u2019s own GTFS schedule (Phase 2), not a live feed.');
+        } else if (!animation.hasServiceToday) {
+          showNotice('No service is scheduled for today in the published schedule, so no train is shown.');
         } else {
           showNotice('Train positions are interpolated from scheduled times — not live tracking. No official live feed exists for this network.');
         }

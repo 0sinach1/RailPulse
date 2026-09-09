@@ -1,0 +1,110 @@
+/* style.css — layout and popup styling for the Phase 1 map. Mobile-first. */
+
+:root {
+  --ink: #16191d;
+  --paper: #ffffff;
+  --muted: #5b6169;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  color: var(--ink);
+  background: var(--paper);
+}
+
+body {
+  display: flex;
+  flex-direction: column;
+}
+
+#header {
+  padding: 0.6rem 1rem;
+  border-bottom: 1px solid #e4e6e9;
+}
+
+#header h1 {
+  margin: 0;
+  font-size: 1.1rem;
+  letter-spacing: 0.02em;
+}
+
+#header p {
+  margin: 0.15rem 0 0;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+#map {
+  flex: 1 1 auto;
+  min-height: 0;
+  position: relative;
+}
+
+/* The WebGL train layer sits above the tiles but must not eat map gestures. */
+.train-3d-canvas {
+  position: absolute;
+  inset: 0;
+  z-index: 450;
+  pointer-events: none;
+}
+
+#notices {
+  flex: 0 0 auto;
+  padding: 0.4rem 1rem 0.7rem;
+  border-top: 1px solid #e4e6e9;
+  background: #fafbfc;
+}
+
+.notice {
+  margin: 0.25rem 0;
+  font-size: 0.75rem;
+  line-height: 1.35;
+  color: var(--muted);
+}
+
+.popup h3 {
+  margin: 0 0 0.4rem;
+  font-size: 0.95rem;
+}
+
+.popup-line {
+  font-size: 0.8rem;
+  margin: 0.15rem 0;
+}
+
+.popup-line span {
+  display: inline-block;
+  min-width: 6.5rem;
+  color: var(--muted);
+}
+
+.popup-notes {
+  margin-top: 0.4rem;
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+.report-button {
+  margin-top: 0.6rem;
+  width: 100%;
+  padding: 0.45rem 0.6rem;
+  font: inherit;
+  font-size: 0.8rem;
+  border: 1px solid var(--ink);
+  border-radius: 6px;
+  background: var(--paper);
+  cursor: pointer;
+}
+
+.report-button:disabled {
+  border-color: #c8ccd1;
+  color: var(--muted);
+  cursor: default;
+}

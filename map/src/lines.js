@@ -16,10 +16,13 @@ export function renderLines(map) {
 
           if (latLngs.length < 2) return { routeId: route.id, color: route.color, latLngs, polyline: null };
 
+          // Non-interactive so a line drawn over a station marker cannot swallow the
+          // tap that should open that station's popup.
           const polyline = L.polyline(latLngs, {
             color: `#${route.color}`,
             weight: 5,
             opacity: 0.9,
+            interactive: false,
           }).addTo(map);
 
           return { routeId: route.id, color: route.color, latLngs, polyline };

@@ -46,6 +46,7 @@ export function renderStations(map) {
           fillOpacity: 1,
         }).addTo(map);
 
+        marker.bringToFront();
         marker.bindPopup(popupHtml(station, routeNamesById));
         marker.on('popupopen', (event) => bindReportButton(event.popup.getElement(), station.id));
         return { station, marker };

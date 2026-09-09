@@ -1,0 +1,26 @@
+{
+  "lines": [
+    { "id": "yellow-line", "name": "Yellow Line", "color": "FFD700", "terminus_a": "abuja-metro", "terminus_b": "airport" },
+    { "id": "blue-line", "name": "Blue Line", "color": "1E90FF", "terminus_a": "idu", "terminus_b": "gbazango" }
+  ],
+  "stations": [
+    { "id": "abuja-metro", "name": "Abuja Metro (Transport Centre)", "line_ids": ["yellow-line"], "sequence": { "yellow-line": 1 }, "is_interchange": false, "lat": null, "lng": null, "fare_zone": null, "notes": "Yellow Line terminus.", "source": "Wikipedia: Abuja Light Rail; MetroDreamin' route listing", "last_verified": "2026-09-07" },
+    { "id": "stadium", "name": "Stadium", "line_ids": ["yellow-line"], "sequence": { "yellow-line": 2 }, "is_interchange": false, "lat": null, "lng": null, "fare_zone": null, "notes": "", "source": "Wikipedia: Abuja Light Rail; MetroDreamin' route listing", "last_verified": "2026-09-07" },
+    { "id": "kukwaba-1", "name": "Kukwaba I", "line_ids": ["yellow-line"], "sequence": { "yellow-line": 3 }, "is_interchange": false, "lat": null, "lng": null, "fare_zone": null, "notes": "", "source": "Wikipedia: Abuja Light Rail; MetroDreamin' route listing", "last_verified": "2026-09-07" },
+    { "id": "kukwaba-2", "name": "Kukwaba II", "line_ids": ["yellow-line"], "sequence": { "yellow-line": 4 }, "is_interchange": false, "lat": null, "lng": null, "fare_zone": null, "notes": "", "source": "Wikipedia: Abuja Light Rail; MetroDreamin' route listing", "last_verified": "2026-09-07" },
+    { "id": "wupa", "name": "Wupa", "line_ids": ["yellow-line"], "sequence": { "yellow-line": 5 }, "is_interchange": false, "lat": null, "lng": null, "fare_zone": null, "notes": "", "source": "Wikipedia: Abuja Light Rail; MetroDreamin' route listing", "last_verified": "2026-09-07" },
+    { "id": "idu", "name": "Idu", "line_ids": ["yellow-line", "blue-line"], "sequence": { "yellow-line": 6, "blue-line": 1 }, "is_interchange": true, "connects_to": ["abuja-kaduna-nrc-line"], "lat": null, "lng": null, "fare_zone": null, "notes": "System interchange between Yellow and Blue lines; also adjacent to the separate Abuja–Kaduna standard-gauge NRC station.", "source": "Wikipedia: Abuja Light Rail; Idu, Abuja (Wikipedia)", "last_verified": "2026-09-07" },
+    { "id": "bassanjiwa", "name": "Bassanjiwa", "line_ids": ["yellow-line"], "sequence": { "yellow-line": 7 }, "is_interchange": false, "lat": null, "lng": null, "fare_zone": null, "notes": "", "source": "Wikipedia: Abuja Light Rail; MetroDreamin' route listing", "last_verified": "2026-09-07" },
+    { "id": "airport", "name": "Airport (Nnamdi Azikiwe International)", "line_ids": ["yellow-line"], "sequence": { "yellow-line": 8 }, "is_interchange": false, "lat": null, "lng": null, "fare_zone": null, "notes": "Yellow Line terminus.", "source": "Wikipedia: Abuja Light Rail; MetroDreamin' route listing", "last_verified": "2026-09-07" },
+    { "id": "gwagwa", "name": "Gwagwa", "line_ids": ["blue-line"], "sequence": { "blue-line": 2 }, "is_interchange": false, "lat": null, "lng": null, "fare_zone": null, "notes": "", "source": "Wikipedia: Abuja Light Rail; leadership.ng Abuja Light Rail Project", "last_verified": "2026-09-07" },
+    { "id": "dei-dei", "name": "Dei Dei", "line_ids": ["blue-line"], "sequence": { "blue-line": 3 }, "is_interchange": false, "lat": null, "lng": null, "fare_zone": null, "notes": "", "source": "Wikipedia: Abuja Light Rail; leadership.ng Abuja Light Rail Project", "last_verified": "2026-09-07" },
+    { "id": "kagini", "name": "Kagini", "line_ids": ["blue-line"], "sequence": { "blue-line": 4 }, "is_interchange": false, "lat": null, "lng": null, "fare_zone": null, "notes": "", "source": "Wikipedia: Abuja Light Rail; leadership.ng Abuja Light Rail Project", "last_verified": "2026-09-07" },
+    { "id": "gbazango", "name": "Gbazango", "line_ids": ["blue-line"], "sequence": { "blue-line": 5 }, "is_interchange": false, "lat": null, "lng": null, "fare_zone": null, "notes": "Blue Line terminus (toward Kubwa).", "source": "Wikipedia: Abuja Light Rail; leadership.ng Abuja Light Rail Project", "last_verified": "2026-09-07" }
+  ],
+  "map_default_view": { "lat": 9.0611, "lng": 7.3546, "note": "Approximate system-wide center for initial map view only — not a station coordinate. Source: MetroDreamin' community map data." },
+  "_meta": {
+    "coordinate_status": "All station lat/lng are null pending Overpass API resolution or manual geocoding — see docs/PHASE1_MAP.md prerequisite task. Do not populate with estimated values without marking source as manual_estimate.",
+    "station_count_confirmed": 11,
+    "note_on_count": "11 unique station records represent the system's 12 stops because Idu is one physical station shared by both lines, not two separate stations."
+  }
+}

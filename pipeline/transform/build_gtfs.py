@@ -53,18 +53,40 @@ def format_gtfs_date(date_str: str, default_distant: str = "20271231") -> str:
         return default_distant
 
 
+WEEKDAY_ORDER = {
+    "monday": 1,
+    "tuesday": 2,
+    "wednesday": 3,
+    "thursday": 4,
+    "friday": 5,
+    "saturday": 6,
+    "sunday": 7,
+}
+
+
 def create_trip(
     route: Dict[str, Any],
-    scheduled_departure_time: str,
-    service_id: str,
+    scheduled_time: str,
+    calendar_pattern: Any = None,
     direction: str = "outbound",
     headsign: Optional[str] = None,
+    service_id: Optional[str] = None,
 ) -> Dict[str, str]:
     """
     Factory pattern constructor (ARCHITECTURE.md §5) for GTFS trip records.
     Standardizes trip_id formatting ({line-id}-{HHMM}-{direction}) and headsigns.
+    Accepts (route, scheduled_time, calendar_pattern) per ARCHITECTURE.md or explicit service_id.
     """
-    hhmm = scheduled_departure_time.replace(":", "")[:4]
+    actual_service_id = service_id
+    if not actual_service_id:
+        if isinstance(calendar_pattern, str):
+            actual_service_id = calendar_pattern
+        elif isinstance(calendar_pattern, dict) and "service_id" in calendar_pattern:
+            actual_service_id = calendar_pattern["service_id"]
+        else:
+            actual_service_id = "service-default"
+
+    hhmm = scheduled_time.replace(":", "")[:4]
     trip_id = f"{route['id']}-{hhmm}-{direction}"
 
     if not headsign:
@@ -73,15 +95,23 @@ def create_trip(
     return {
         "trip_id": trip_id,
         "route_id": route["id"],
-        "service_id": service_id,
+        "service_id": actual_service_id,
         "trip_headsign": headsign,
     }
 
 
 def generate_service_id(days_active: List[str], effective_from: str, effective_to: Optional[str]) -> str:
     """Generates a deterministic, unique service_id to preserve schedule history."""
-    sorted_days = sorted(days_active)
-    short_days = "-".join(d[:3] for d in sorted_days)
+    sorted_days = sorted(days_active, key=lambda d: WEEKDAY_ORDER.get(d, 99))
+    if sorted_days == ["monday", "tuesday", "wednesday", "thursday", "friday"]:
+        short_days = "weekday"
+    elif sorted_days == ["saturday", "sunday"]:
+        short_days = "weekend"
+    elif len(sorted_days) == 7:
+        short_days = "daily"
+    else:
+        short_days = "-".join(d[:3] for d in sorted_days)
+
     start_fmt = format_gtfs_date(effective_from)
     end_fmt = format_gtfs_date(effective_to, default_distant="open")
     return f"service-{short_days}-{start_fmt}-{end_fmt}"
@@ -185,9 +215,10 @@ def build_gtfs_datasets(
         dep_time_str = format_gtfs_time(dep_dt)
         trip_dict = create_trip(
             route=route,
-            scheduled_departure_time=dep_time_str,
-            service_id=service_id,
+            scheduled_time=dep_time_str,
+            calendar_pattern=service_id,
             direction=direction,
+            headsign=rec.get("headsign"),
         )
         trip_id = trip_dict["trip_id"]
 

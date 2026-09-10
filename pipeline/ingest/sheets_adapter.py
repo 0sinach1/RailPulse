@@ -24,28 +24,52 @@ VALID_SOURCE_TYPES = {"official_post", "nrc_site", "manual_observation"}
 VALID_DAYS = {"monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"}
 VALID_ROUTES = {"yellow-line", "blue-line"}
 
+DAY_NAME_MAP = {
+    "mon": "monday",
+    "monday": "monday",
+    "tue": "tuesday",
+    "tues": "tuesday",
+    "tuesday": "tuesday",
+    "wed": "wednesday",
+    "wednesday": "wednesday",
+    "thu": "thursday",
+    "thur": "thursday",
+    "thurs": "thursday",
+    "thursday": "thursday",
+    "fri": "friday",
+    "friday": "friday",
+    "sat": "saturday",
+    "saturday": "saturday",
+    "sun": "sunday",
+    "sunday": "sunday",
+}
+
 
 def parse_days_active(raw_value: Any) -> Optional[List[str]]:
     """Normalizes the days_active value into a list of lowercase weekday names."""
     if pd.isna(raw_value):
         return None
     if isinstance(raw_value, list):
-        days = [str(d).strip().lower() for d in raw_value]
+        raw_tokens = [str(d).strip().lower() for d in raw_value]
     elif isinstance(raw_value, str):
-        # Support semicolon, comma, or space separated
         delimiters = [";", ","]
         text = raw_value.strip()
         for delim in delimiters:
             if delim in text:
-                days = [d.strip().lower() for d in text.split(delim)]
+                raw_tokens = [d.strip().lower() for d in text.split(delim)]
                 break
         else:
-            days = [text.lower()]
+            raw_tokens = [text.lower()]
     else:
         return None
 
-    valid = [d for d in days if d in VALID_DAYS]
-    return valid if valid else None
+    normalized_days: List[str] = []
+    for token in raw_tokens:
+        clean_token = DAY_NAME_MAP.get(token)
+        if clean_token and clean_token not in normalized_days:
+            normalized_days.append(clean_token)
+
+    return normalized_days if normalized_days else None
 
 
 def ingest_schedule_sheet(source_path: str) -> List[Dict[str, Any]]:
@@ -93,10 +117,14 @@ def ingest_schedule_sheet(source_path: str) -> List[Dict[str, Any]]:
         effective_from = str(row["effective_from"]).strip()
         effective_to = str(row["effective_to"]).strip() if "effective_to" in df.columns and not pd.isna(row["effective_to"]) and str(row["effective_to"]).strip() else None
 
-        direction = str(row.get("direction", "outbound")).strip().lower()
-        if direction not in ("outbound", "inbound"):
+        raw_direction = row.get("direction")
+        if pd.isna(raw_direction) or str(raw_direction).strip() == "":
             direction = "outbound"
+        else:
+            clean_dir = str(raw_direction).strip().lower()
+            direction = clean_dir if clean_dir in ("outbound", "inbound") else "outbound"
 
+        headsign = str(row["headsign"]).strip() if "headsign" in df.columns and not pd.isna(row["headsign"]) and str(row["headsign"]).strip() else None
         notes = str(row["notes"]).strip() if "notes" in df.columns and not pd.isna(row["notes"]) else ""
         source_url = str(row["source_url"]).strip() if "source_url" in df.columns and not pd.isna(row["source_url"]) else ""
 
@@ -108,6 +136,7 @@ def ingest_schedule_sheet(source_path: str) -> List[Dict[str, Any]]:
             "effective_from": effective_from,
             "effective_to": effective_to,
             "direction": direction,
+            "headsign": headsign,
             "source_type": source_type,
             "source_url": source_url,
             "notes": notes,

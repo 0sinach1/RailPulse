@@ -104,7 +104,8 @@ def validate_gtfs_directory(gtfs_dir: str) -> Tuple[bool, List[str]]:
     # 5. Time format and monotonic increase
     for trip_id, group in grouped_stops:
         prev_seconds = -1
-        for index, row in group.iterrows():
+        group_sorted = group.sort_values(by="stop_sequence")
+        for index, row in group_sorted.iterrows():
             arr = str(row["arrival_time"]).strip()
             dep = str(row["departure_time"]).strip()
             if not TIME_REGEX.match(arr) or not TIME_REGEX.match(dep):
@@ -140,7 +141,7 @@ def main() -> None:
     parser.add_argument("--gtfs-dir", default="data/gtfs", help="Path to GTFS directory")
     args = parser.parse_args()
 
-    logger.info(f"Validating GTFS directory: {args.gtfs-dir if hasattr(args, 'gtfs-dir') else args.gtfs_dir}")
+    logger.info(f"Validating GTFS directory: {args.gtfs_dir}")
     gtfs_dir = args.gtfs_dir
 
     is_valid, errors = validate_gtfs_directory(gtfs_dir)

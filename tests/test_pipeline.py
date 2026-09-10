@@ -6,7 +6,12 @@ import shutil
 import tempfile
 import unittest
 from pipeline.ingest.sheets_adapter import ingest_schedule_sheet, parse_days_active
-from pipeline.transform.build_gtfs import build_gtfs_datasets, haversine_distance, create_trip
+from pipeline.transform.build_gtfs import (
+    build_gtfs_datasets,
+    haversine_distance,
+    create_trip,
+    generate_service_id,
+)
 from pipeline.validate.validate_gtfs import validate_gtfs_directory
 
 
@@ -20,6 +25,7 @@ class TestPipeline(unittest.TestCase):
     def test_days_active_parser(self):
         self.assertEqual(parse_days_active("monday;tuesday;wednesday"), ["monday", "tuesday", "wednesday"])
         self.assertEqual(parse_days_active("friday, saturday"), ["friday", "saturday"])
+        self.assertEqual(parse_days_active("mon, tue, wed, thu, fri"), ["monday", "tuesday", "wednesday", "thursday", "friday"])
         self.assertIsNone(parse_days_active(""))
         self.assertIsNone(parse_days_active(None))
 
@@ -30,9 +36,23 @@ class TestPipeline(unittest.TestCase):
 
     def test_create_trip_factory(self):
         route = {"id": "yellow-line", "terminus_a_name": "Abuja Metro", "terminus_b_name": "Airport"}
-        trip = create_trip(route, "08:00:00", "service-1", "outbound")
+        # Test positional invocation per ARCHITECTURE.md §5: (route, scheduled_time, calendar_pattern)
+        trip = create_trip(route, "08:00:00", "service-weekday-20260529-open", "outbound")
         self.assertEqual(trip["trip_id"], "yellow-line-0800-outbound")
         self.assertEqual(trip["trip_headsign"], "Airport")
+        self.assertEqual(trip["service_id"], "service-weekday-20260529-open")
+
+        # Test with dict calendar pattern
+        trip_dict = create_trip(route, "09:00:00", {"service_id": "service-2"}, "inbound")
+        self.assertEqual(trip_dict["trip_id"], "yellow-line-0900-inbound")
+        self.assertEqual(trip_dict["trip_headsign"], "Abuja Metro")
+
+    def test_generate_service_id(self):
+        sid = generate_service_id(["monday", "tuesday", "wednesday", "thursday", "friday"], "2026-05-29", None)
+        self.assertEqual(sid, "service-weekday-20260529-open")
+
+        sid_weekend = generate_service_id(["saturday", "sunday"], "2026-10-01", "2026-10-02")
+        self.assertEqual(sid_weekend, "service-weekend-20261001-20261002")
 
     def test_ingest_and_validation_end_to_end(self):
         with tempfile.TemporaryDirectory() as temp_dir:

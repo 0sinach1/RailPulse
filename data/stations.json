@@ -232,8 +232,8 @@
     "note": "Approximate system-wide center for initial map view only — not a station coordinate. Source: MetroDreamin' community map data."
   },
   "_meta": {
-    "coordinate_status": "All 12 stops (11 unique station records) resolved to real OpenStreetMap node coordinates via Overpass API on 2026-09-09, matched by station name. No coordinate is estimated or fabricated; each record's source field names the exact OSM node it came from.",
-    "station_count_confirmed": 11,
-    "note_on_count": "11 unique station records represent the system's 12 stops because Idu is one physical station shared by both lines, not two separate stations."
+    "coordinate_status": "All 12 unique stations (13 route stops) resolved to real OpenStreetMap node coordinates via Overpass API on 2026-09-09, matched by station name. No coordinate is estimated or fabricated; each record's source field names the exact OSM node it came from.",
+    "station_count_confirmed": 12,
+    "note_on_count": "12 unique station records represent the system's 13 route stops because Idu is one physical station shared by both lines (Yellow Line sequence 6, Blue Line sequence 1)."
   }
 }

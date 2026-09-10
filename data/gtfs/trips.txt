@@ -1,0 +1,13 @@
+trip_id,route_id,service_id,trip_headsign
+yellow-line-0800-outbound,yellow-line,service-fri-mon-thu-tue-wed-20260529-open,Airport (Nnamdi Azikiwe International)
+yellow-line-0900-inbound,yellow-line,service-fri-mon-thu-tue-wed-20260529-open,Abuja Metro (Transport Centre)
+yellow-line-1000-outbound,yellow-line,service-fri-mon-thu-tue-wed-20260529-open,Airport (Nnamdi Azikiwe International)
+yellow-line-1100-inbound,yellow-line,service-fri-mon-thu-tue-wed-20260529-open,Abuja Metro (Transport Centre)
+yellow-line-1530-outbound,yellow-line,service-fri-mon-thu-tue-wed-20260529-open,Airport (Nnamdi Azikiwe International)
+yellow-line-1630-inbound,yellow-line,service-fri-mon-thu-tue-wed-20260529-open,Abuja Metro (Transport Centre)
+yellow-line-1730-outbound,yellow-line,service-fri-mon-thu-tue-wed-20260529-open,Airport (Nnamdi Azikiwe International)
+yellow-line-1830-inbound,yellow-line,service-fri-mon-thu-tue-wed-20260529-open,Abuja Metro (Transport Centre)
+blue-line-0730-outbound,blue-line,service-fri-mon-thu-tue-wed-20260529-open,Gbazango
+blue-line-0815-inbound,blue-line,service-fri-mon-thu-tue-wed-20260529-open,Idu
+blue-line-1600-outbound,blue-line,service-fri-mon-thu-tue-wed-20260529-open,Gbazango
+blue-line-1645-inbound,blue-line,service-fri-mon-thu-tue-wed-20260529-open,Idu

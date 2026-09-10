@@ -1,0 +1,13 @@
+stop_id,stop_name,stop_lat,stop_lon
+abuja-metro,Abuja Metro (Transport Centre),9.0504383,7.4717895
+stadium,Stadium,9.045907,7.451715
+kukwaba-1,Kukwaba I,9.040247,7.441051
+kukwaba-2,Kukwaba II,9.030765,7.422663
+wupa,Wupa,9.024683,7.3949
+idu,Idu,9.04638,7.342841
+bassanjiwa,Bassanjiwa,9.013806,7.282503
+airport,Airport (Nnamdi Azikiwe International),9.00671,7.272395
+gwagwa,Gwagwa,9.08983,7.285186
+dei-dei,Dei Dei,9.106227,7.287291
+kagini,Kagini,9.124585,7.292122
+gbazango,Gbazango,9.153824,7.31113

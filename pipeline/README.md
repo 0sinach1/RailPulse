@@ -5,9 +5,9 @@ This directory contains the schedule ingestion, transformation, and validation p
 ## Operational Source Feed Verification
 
 Per `README.md` ("No confirmed public RSS/API feed... must be re-checked as a first implementation task"):
-- **NRC (`nrc.gov.ng`)**: Re-checked September 2026. The Nigerian Railway Corporation website has no public RSS feed (`/feed`), API, or structured GTFS feed for the Abuja Light Rail or the Abuja–Kaduna corridor.
-- **FCT Administration (`fcta.gov.ng`)**: No RSS or live data feed. Operational timetable announcements and updates are released as periodic official public statements and station notices.
-- **Result**: Data collection relies on structured manual and semi-automated logging into the schedule log sheet (`data/schedule_log.csv`), which this pipeline ingests.
+- **NRC (`nrc.gov.ng`)**: publishes a public RSS feed at `https://nrc.gov.ng/feed/` (checked 2026-12-22; an earlier version of this file wrongly said there was none). It carries news posts, some of which contain timetables, such as the Abuja–Kaduna changes effective 2026-03-06. It is not GTFS or live tracking, and it showed only the latest post when checked.
+- **FCT Administration (`fcta.gov.ng`)**: also has an RSS feed, `https://fcta.gov.ng/feed/` (checked 2026-12-22). Its items were general government notices, and a site search for "timetable" returned nothing.
+- **Status**: neither feed is integrated. `AGENT_INSTRUCTIONS.md` requires the project owner to review a newly found official feed first. Until then, collection is manual logging into `data/schedule_log.csv`, which this pipeline ingests.
 
 ## Architecture
 

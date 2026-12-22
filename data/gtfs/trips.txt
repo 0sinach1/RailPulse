@@ -1,13 +1,17 @@
 trip_id,route_id,service_id,trip_headsign
-yellow-line-0800-outbound,yellow-line,service-weekday-20260529-open,Airport (Nnamdi Azikiwe International)
-yellow-line-0900-inbound,yellow-line,service-weekday-20260529-open,Abuja Metro (Transport Centre)
-yellow-line-1000-outbound,yellow-line,service-weekday-20260529-open,Airport (Nnamdi Azikiwe International)
-yellow-line-1100-inbound,yellow-line,service-weekday-20260529-open,Abuja Metro (Transport Centre)
-yellow-line-1530-outbound,yellow-line,service-weekday-20260529-open,Airport (Nnamdi Azikiwe International)
-yellow-line-1630-inbound,yellow-line,service-weekday-20260529-open,Abuja Metro (Transport Centre)
-yellow-line-1730-outbound,yellow-line,service-weekday-20260529-open,Airport (Nnamdi Azikiwe International)
-yellow-line-1830-inbound,yellow-line,service-weekday-20260529-open,Abuja Metro (Transport Centre)
-blue-line-0730-outbound,blue-line,service-weekday-20260529-open,Gbazango
-blue-line-0815-inbound,blue-line,service-weekday-20260529-open,Idu
-blue-line-1600-outbound,blue-line,service-weekday-20260529-open,Gbazango
-blue-line-1645-inbound,blue-line,service-weekday-20260529-open,Idu
+yellow-line-0800-outbound,yellow-line,service-weekday-20260911-open,Airport (Nnamdi Azikiwe International)
+yellow-line-1000-outbound,yellow-line,service-weekday-20260911-open,Airport (Nnamdi Azikiwe International)
+yellow-line-1530-outbound,yellow-line,service-weekday-20260911-open,Airport (Nnamdi Azikiwe International)
+yellow-line-1730-outbound,yellow-line,service-weekday-20260911-open,Airport (Nnamdi Azikiwe International)
+yellow-line-0800-inbound,yellow-line,service-weekday-20260911-open,Abuja Metro (Transport Centre)
+yellow-line-1000-inbound,yellow-line,service-weekday-20260911-open,Abuja Metro (Transport Centre)
+yellow-line-1530-inbound,yellow-line,service-weekday-20260911-open,Abuja Metro (Transport Centre)
+yellow-line-1730-inbound,yellow-line,service-weekday-20260911-open,Abuja Metro (Transport Centre)
+blue-line-0840-outbound,blue-line,service-weekday-20260911-open,Gbazango
+blue-line-1040-outbound,blue-line,service-weekday-20260911-open,Gbazango
+blue-line-1610-outbound,blue-line,service-weekday-20260911-open,Gbazango
+blue-line-1810-outbound,blue-line,service-weekday-20260911-open,Gbazango
+blue-line-0730-inbound,blue-line,service-weekday-20260911-open,Idu
+blue-line-0930-inbound,blue-line,service-weekday-20260911-open,Idu
+blue-line-1500-inbound,blue-line,service-weekday-20260911-open,Idu
+blue-line-1700-inbound,blue-line,service-weekday-20260911-open,Idu

@@ -33,7 +33,8 @@ function serviceIdsActiveOn(calendar, date) {
     calendar
       .filter((service) => {
         const start = Number(service.start_date);
-        const end = Number(service.end_date);
+        // A blank end_date means none has been announced, so the service is treated as open-ended.
+        const end = service.end_date === '' ? Infinity : Number(service.end_date);
         if (Number.isNaN(start) || Number.isNaN(end)) return false;
         return service[weekdayField] === '1' && today >= start && today <= end;
       })

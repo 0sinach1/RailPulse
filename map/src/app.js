@@ -32,7 +32,7 @@ createMap('map')
         } else if (!animation.hasServiceToday) {
           showNotice('No service is scheduled for today in the published schedule, so no train is shown.');
         } else {
-          showNotice('Train positions are interpolated from scheduled times — not live tracking. No official live feed exists for this network.');
+          showNotice('Train positions are interpolated from scheduled times — not live tracking. We have not found any official live feed for this network.');
         }
         createTrain3DLayer(map, animation);
         return { map, stations, animation };

@@ -1,4 +1,5 @@
 <!doctype html>
+<!-- index.html — page shell for the Phase 1 map. Loads Leaflet, style.css and src/app.js; reads no data itself. -->
 <html lang="en">
   <head>
     <meta charset="utf-8" />
@@ -16,6 +17,8 @@
     <div id="map"></div>
     <div id="notices"></div>
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+    <!-- Only fetched if the 3D layer loads a .glb model; must match THREE_MODULE_URL in train3DLayer.js. -->
+    <script type="importmap">{ "imports": { "three": "https://unpkg.com/three@0.160.1/build/three.module.min.js" } }</script>
     <script type="module" src="src/app.js"></script>
   </body>
 </html>

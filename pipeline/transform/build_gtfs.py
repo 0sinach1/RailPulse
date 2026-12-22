@@ -159,6 +159,20 @@ def build_gtfs_datasets(
             logger.warning(f"Skipping record where arrival ({arr_dt}) is not after departure ({dep_dt})")
             continue
 
+        # Get stations for route ordered by sequence
+        route_stations = [s for s in stations_data if route_id in s["line_ids"]]
+        route_stations.sort(key=lambda s: s["sequence"][route_id])
+
+        if direction == "inbound":
+            route_stations = list(reversed(route_stations))
+
+        # Published intermediate times must name this route's stops, in travel order.
+        intermediate_ids = [station["id"] for station in route_stations[1:-1]]
+        logged_ids = [stop["stop_id"] for stop in rec.get("stop_times", [])]
+        if logged_ids != [stop_id for stop_id in intermediate_ids if stop_id in logged_ids]:
+            logger.warning(f"Skipping {route_id} {direction} record: stop_times {logged_ids} are not intermediate stops in travel order")
+            continue
+
         # Generate service_id
         try:
             service_id = generate_service_id(days_active, effective_from, effective_to)
@@ -207,24 +221,20 @@ def build_gtfs_datasets(
 
         trips_rows.append(trip_dict)
 
-        # Get stations for route ordered by sequence
-        route_stations = [s for s in stations_data if route_id in s["line_ids"]]
-        route_stations.sort(key=lambda s: s["sequence"][route_id])
-
-        if direction == "inbound":
-            route_stations = list(reversed(route_stations))
-
-        # Only the two termini have logged times. Intermediate stops are listed with blank times,
-        # which GTFS allows for untimed stops, rather than times estimated from distance.
-        last_seq = len(route_stations)
+        # Stops the source gave no time for are listed with blank times, which GTFS allows for
+        # untimed stops, rather than times estimated from distance.
+        arr_time_str = format_gtfs_time(arr_dt)
+        times_by_stop = {stop["stop_id"]: (stop["arrival_time"], stop["departure_time"]) for stop in rec.get("stop_times", [])}
+        times_by_stop[route_stations[0]["id"]] = (dep_time_str, dep_time_str)
+        times_by_stop[route_stations[-1]["id"]] = (arr_time_str, arr_time_str)
         for seq_idx, station in enumerate(route_stations, start=1):
-            stop_time_str = {1: dep_time_str, last_seq: format_gtfs_time(arr_dt)}.get(seq_idx)
+            arrival_time, departure_time = times_by_stop.get(station["id"], (None, None))
             stop_times_rows.append({
                 "trip_id": trip_id,
                 "stop_id": station["id"],
                 "stop_sequence": seq_idx,
-                "arrival_time": stop_time_str,
-                "departure_time": stop_time_str,
+                "arrival_time": arrival_time,
+                "departure_time": departure_time,
             })
 
     df_calendar = pd.DataFrame(list(calendar_map.values()))

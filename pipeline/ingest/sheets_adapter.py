@@ -5,6 +5,7 @@
 # What it writes: Nothing directly (returns a list of normalized dicts to the transform stage).
 
 import logging
+import re
 from typing import Any, Dict, List, Optional
 import pandas as pd
 
@@ -23,9 +24,10 @@ REQUIRED_FIELDS = [
 VALID_SOURCE_TYPES = {"official_post", "nrc_site", "manual_observation"}
 VALID_DAYS = {"monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"}
 VALID_ROUTES = {"yellow-line", "blue-line"}
-# "direction" is not in DATA_MODEL.md §3, but the trip_id convention in CODING_STANDARDS.md cannot
-# be satisfied without it. Pending the project owner's decision on adding it to the model.
 VALID_DIRECTIONS = {"outbound", "inbound"}
+
+# One entry of the stop_times cell: "stadium 08:03:50/08:04:50" (DATA_MODEL.md §3).
+STOP_TIME_ENTRY = re.compile(r"^(?P<stop_id>[a-z0-9-]+)\s+(?P<arrival_time>\d{2}:[0-5]\d:[0-5]\d)/(?P<departure_time>\d{2}:[0-5]\d:[0-5]\d)$")
 
 DAY_NAME_MAP = {
     "mon": "monday",
@@ -81,6 +83,17 @@ def parse_days_active(raw_value: Any) -> Optional[List[str]]:
     return normalized_days if normalized_days else None
 
 
+def parse_stop_times(raw_value: Any) -> Optional[List[Dict[str, str]]]:
+    """
+    Parses the stop_times cell into a list of intermediate stop times. A blank cell gives [].
+    Returns None if any entry is malformed, so a typo is reported rather than dropped.
+    """
+    if pd.isna(raw_value) or not str(raw_value).strip():
+        return []
+    matches = [STOP_TIME_ENTRY.match(entry.strip()) for entry in str(raw_value).strip().rstrip(";").split(";")]
+    return None if None in matches else [match.groupdict() for match in matches]
+
+
 def ingest_schedule_sheet(source_path: str) -> List[Dict[str, Any]]:
     """
     Reads a raw schedule CSV and returns a list of normalized schedule-event records.
@@ -132,6 +145,11 @@ def ingest_schedule_sheet(source_path: str) -> List[Dict[str, Any]]:
             logger.warning(f"Row {row_num} skipped: missing or invalid direction '{raw_direction}' (must be one of {VALID_DIRECTIONS}; never assumed)")
             continue
 
+        stop_times = parse_stop_times(row.get("stop_times"))
+        if stop_times is None:
+            logger.warning(f"Row {row_num} skipped: malformed stop_times '{row['stop_times']}'")
+            continue
+
         notes = str(row["notes"]).strip() if "notes" in df.columns and not pd.isna(row["notes"]) else ""
         source_url = str(row["source_url"]).strip() if "source_url" in df.columns and not pd.isna(row["source_url"]) else ""
 
@@ -143,6 +161,7 @@ def ingest_schedule_sheet(source_path: str) -> List[Dict[str, Any]]:
             "effective_from": effective_from,
             "effective_to": effective_to,
             "direction": direction,
+            "stop_times": stop_times,
             "source_type": source_type,
             "source_url": source_url,
             "notes": notes,

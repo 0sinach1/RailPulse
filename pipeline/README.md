@@ -26,9 +26,9 @@ pipeline/
 
 ## What the pipeline will not guess
 
-- **Intermediate stop times** are left blank. The log records terminus times only.
+- **Intermediate stop times** are published only if the log row gives them (`stop_times`, `docs/DATA_MODEL.md` §3). Otherwise they are left blank.
 - **An unknown `effective_to`** gives a blank `end_date`, with a warning.
-- **A row with a missing direction, an unrecognized day or an unparseable date** is skipped and logged.
+- **A row with a missing direction, malformed or out-of-order `stop_times`, an unrecognized day or an unparseable date** is skipped and logged.
 
 ## Running the Pipeline
 

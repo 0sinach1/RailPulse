@@ -9,7 +9,7 @@ import unittest
 
 import pandas as pd
 
-from pipeline.ingest.sheets_adapter import ingest_schedule_sheet, parse_days_active
+from pipeline.ingest.sheets_adapter import ingest_schedule_sheet, parse_days_active, parse_stop_times
 from pipeline.run_pipeline import run
 from pipeline.transform.build_gtfs import build_gtfs_datasets, create_trip, format_gtfs_date, generate_service_id
 from pipeline.validate.validate_gtfs import validate_gtfs_directory
@@ -23,15 +23,15 @@ GTFS_FILES = ["stops.txt", "routes.txt", "trips.txt", "stop_times.txt", "calenda
 
 HEADER = (
     "route_id,scheduled_departure,scheduled_arrival_terminus,days_active,effective_from,"
-    "effective_to,direction,source_type,source_url,notes,logged_at\n"
+    "effective_to,direction,stop_times,source_type,source_url,notes,logged_at\n"
 )
 
 
-def fixture_row(hour="08", days="monday;tuesday", start="2030-01-01", end="", direction="outbound") -> str:
+def fixture_row(hour="08", days="monday;tuesday", start="2030-01-01", end="", direction="outbound", stops="") -> str:
     """One synthetic test row. Not real schedule data."""
     return (
         f"yellow-line,2030-01-01T{hour}:00:00+01:00,2030-01-01T{hour}:40:00+01:00,{days},"
-        f"{start},{end},{direction},manual_observation,,test fixture,2030-01-01\n"
+        f"{start},{end},{direction},{stops},manual_observation,,test fixture,2030-01-01\n"
     )
 
 
@@ -94,6 +94,25 @@ class TestPipeline(unittest.TestCase):
         self.assertTrue(times["arrival_time"].iloc[1:-1].isna().all())
         self.assertEqual(validate_gtfs_directory(self.gtfs_out), (True, []))
 
+    def test_logged_stop_times_are_published_and_gaps_stay_blank(self):
+        self.build(fixture_row(stops="stadium 08:04:00/08:05:00; wupa 08:20:00/08:21:00"))
+        times = pd.read_csv(os.path.join(self.gtfs_out, "stop_times.txt"), dtype=str).set_index("stop_id")
+        self.assertEqual(times.loc["stadium", ["arrival_time", "departure_time"]].tolist(), ["08:04:00", "08:05:00"])
+        self.assertEqual(times["arrival_time"].notna().sum(), 4)
+        self.assertEqual(validate_gtfs_directory(self.gtfs_out), (True, []))
+
+    def test_bad_stop_times_skip_the_row(self):
+        self.assertEqual(parse_stop_times(""), [])
+        self.assertIsNone(parse_stop_times("stadium 8:04"))
+        with self.assertLogs("pipeline.transform.build_gtfs", "WARNING") as logs:
+            datasets = self.build(
+                fixture_row(stops="gwagwa 08:04:00/08:05:00"),  # not on this line
+                fixture_row(stops="wupa 08:04:00/08:05:00; stadium 08:20:00/08:21:00"),  # wrong order
+                fixture_row(hour="09"),
+            )
+        self.assertEqual(len(logs.output), 2)
+        self.assertEqual(len(datasets["trips"]), 1)
+
     def test_validator_rejects_untimed_terminus_and_missing_column(self):
         self.build(fixture_row())
         path = os.path.join(self.gtfs_out, "stop_times.txt")
@@ -133,15 +152,8 @@ class TestPipeline(unittest.TestCase):
             with open(os.path.join(self.gtfs_out, filename)) as built, open(os.path.join(PUBLISHED_GTFS, filename)) as published:
                 self.assertEqual(built.read(), published.read(), f"data/gtfs/{filename} is stale; re-run the pipeline")
 
-        # Same trips and stops as the sign, and every time published is the time on the sign.
-        keys = ["trip_id", "stop_id", "stop_sequence"]
-        merged = pd.read_csv(os.path.join(PUBLISHED_GTFS, "stop_times.txt"), dtype=str).merge(
-            pd.read_csv(SIGNAGE, dtype=str), on=keys, how="outer", suffixes=("", "_sign"), indicator=True
-        )
-        self.assertTrue((merged["_merge"] == "both").all())
-        timed = merged.dropna(subset=["arrival_time"])
-        self.assertEqual(len(timed), 32)
-        self.assertTrue((timed["arrival_time"] == timed["arrival_time_sign"]).all())
+        with open(SIGNAGE) as sign, open(os.path.join(PUBLISHED_GTFS, "stop_times.txt")) as published:
+            self.assertEqual(sign.read(), published.read(), "published times differ from the station sign")
 
 
 if __name__ == "__main__":

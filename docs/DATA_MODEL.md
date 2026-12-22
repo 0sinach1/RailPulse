@@ -76,8 +76,12 @@ This is what every `pipeline/ingest/*.py` adapter must output, regardless of sou
 ```json
 {
   "route_id": "yellow-line",
+  "direction": "outbound",
   "scheduled_departure": "2026-09-07T07:00:00+01:00",
   "scheduled_arrival_terminus": "2026-09-07T08:15:00+01:00",
+  "stop_times": [
+    { "stop_id": "stadium", "arrival_time": "07:03:50", "departure_time": "07:04:50" }
+  ],
   "days_active": ["monday", "tuesday", "wednesday", "thursday", "friday"],
   "effective_from": "2026-09-07",
   "effective_to": null,
@@ -87,6 +91,10 @@ This is what every `pipeline/ingest/*.py` adapter must output, regardless of sou
   "logged_at": "2026-09-07T09:00:00+01:00"
 }
 ```
+
+`direction` enum, required: `outbound` (from the line's `terminus_a` to `terminus_b` in `stations.json`), `inbound` (the reverse). A row without it is skipped, never assumed.
+
+`stop_times`, optional: published times at intermediate stops, in travel order. Termini are not listed; their times are `scheduled_departure` and `scheduled_arrival_terminus`. An empty list means the source gave none. Any stop not listed gets blank times in `stop_times.txt`, never an estimate. In the schedule log CSV/Sheet this is one text cell: `stadium 07:03:50/07:04:50; kukwaba-1 07:07:30/07:08:30` (arrival/departure).
 
 `source_type` enum: `official_post` (NRC/AMRC statement), `nrc_site` (schedules page), `manual_observation` (you riding and confirming a time).
 

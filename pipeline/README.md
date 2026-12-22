@@ -20,9 +20,15 @@ pipeline/
 ├── transform/
 │   └── build_gtfs.py        # Factory pattern: builds GTFS stops, routes, trips, stop_times, calendar
 ├── validate/
-│   └── validate_gtfs.py     # Validation gate: runs 7 schema and integrity checks before publishing
+│   └── validate_gtfs.py     # Validation gate: schema and integrity checks; data/gtfs is only replaced if they pass
 └── run_pipeline.py          # Unified CLI runner
 ```
+
+## What the pipeline will not guess
+
+- **Intermediate stop times** are left blank. The log records terminus times only.
+- **An unknown `effective_to`** gives a blank `end_date`, with a warning.
+- **A row with a missing direction, an unrecognized day or an unparseable date** is skipped and logged.
 
 ## Running the Pipeline
 

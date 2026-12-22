@@ -1,1 +1,2 @@
-# pipeline.ingest package marker
+# __init__.py — marks pipeline.ingest as a Python package; contains no code.
+# Reads: nothing. Writes: nothing.

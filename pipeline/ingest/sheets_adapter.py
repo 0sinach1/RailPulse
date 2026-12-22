@@ -23,6 +23,9 @@ REQUIRED_FIELDS = [
 VALID_SOURCE_TYPES = {"official_post", "nrc_site", "manual_observation"}
 VALID_DAYS = {"monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"}
 VALID_ROUTES = {"yellow-line", "blue-line"}
+# "direction" is not in DATA_MODEL.md §3, but the trip_id convention in CODING_STANDARDS.md cannot
+# be satisfied without it. Pending the project owner's decision on adding it to the model.
+VALID_DIRECTIONS = {"outbound", "inbound"}
 
 DAY_NAME_MAP = {
     "mon": "monday",
@@ -46,7 +49,11 @@ DAY_NAME_MAP = {
 
 
 def parse_days_active(raw_value: Any) -> Optional[List[str]]:
-    """Normalizes the days_active value into a list of lowercase weekday names."""
+    """
+    Normalizes the days_active value into a list of lowercase weekday names.
+    Returns None if any token is unrecognized: publishing only the days that happened to parse
+    would silently change the schedule.
+    """
     if pd.isna(raw_value):
         return None
     if isinstance(raw_value, list):
@@ -66,7 +73,9 @@ def parse_days_active(raw_value: Any) -> Optional[List[str]]:
     normalized_days: List[str] = []
     for token in raw_tokens:
         clean_token = DAY_NAME_MAP.get(token)
-        if clean_token and clean_token not in normalized_days:
+        if clean_token is None:
+            return None
+        if clean_token not in normalized_days:
             normalized_days.append(clean_token)
 
     return normalized_days if normalized_days else None
@@ -118,13 +127,11 @@ def ingest_schedule_sheet(source_path: str) -> List[Dict[str, Any]]:
         effective_to = str(row["effective_to"]).strip() if "effective_to" in df.columns and not pd.isna(row["effective_to"]) and str(row["effective_to"]).strip() else None
 
         raw_direction = row.get("direction")
-        if pd.isna(raw_direction) or str(raw_direction).strip() == "":
-            direction = "outbound"
-        else:
-            clean_dir = str(raw_direction).strip().lower()
-            direction = clean_dir if clean_dir in ("outbound", "inbound") else "outbound"
+        direction = "" if pd.isna(raw_direction) else str(raw_direction).strip().lower()
+        if direction not in VALID_DIRECTIONS:
+            logger.warning(f"Row {row_num} skipped: missing or invalid direction '{raw_direction}' (must be one of {VALID_DIRECTIONS}; never assumed)")
+            continue
 
-        headsign = str(row["headsign"]).strip() if "headsign" in df.columns and not pd.isna(row["headsign"]) and str(row["headsign"]).strip() else None
         notes = str(row["notes"]).strip() if "notes" in df.columns and not pd.isna(row["notes"]) else ""
         source_url = str(row["source_url"]).strip() if "source_url" in df.columns and not pd.isna(row["source_url"]) else ""
 
@@ -136,7 +143,6 @@ def ingest_schedule_sheet(source_path: str) -> List[Dict[str, Any]]:
             "effective_from": effective_from,
             "effective_to": effective_to,
             "direction": direction,
-            "headsign": headsign,
             "source_type": source_type,
             "source_url": source_url,
             "notes": notes,

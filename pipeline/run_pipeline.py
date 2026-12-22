@@ -8,7 +8,9 @@
 import argparse
 import logging
 import os
+import shutil
 import sys
+import tempfile
 
 # Ensure repository root is on sys.path
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
@@ -24,7 +26,7 @@ logger = logging.getLogger("pipeline")
 
 
 def run(schedule_csv: str, stations_json: str, output_dir: str) -> None:
-    """Executes the pipeline end-to-end."""
+    """Executes the pipeline end-to-end. output_dir is only touched once validation has passed."""
     logger.info("=== STEP 1: INGEST ===")
     records = ingest_schedule_sheet(schedule_csv)
     if not records:
@@ -33,17 +35,22 @@ def run(schedule_csv: str, stations_json: str, output_dir: str) -> None:
 
     logger.info(f"Ingested {len(records)} normalized records.")
 
-    logger.info("=== STEP 2: TRANSFORM ===")
-    build_gtfs_datasets(records, stations_json, output_dir)
-    logger.info("Transformation to GTFS completed.")
+    with tempfile.TemporaryDirectory() as staging_dir:
+        logger.info("=== STEP 2: TRANSFORM ===")
+        build_gtfs_datasets(records, stations_json, staging_dir)
+        logger.info("Transformation to GTFS completed.")
 
-    logger.info("=== STEP 3: VALIDATE ===")
-    is_valid, errors = validate_gtfs_directory(output_dir)
-    if not is_valid:
-        logger.error(f"Validation failed with {len(errors)} errors:")
-        for err in errors:
-            logger.error(f" - {err}")
-        sys.exit(1)
+        logger.info("=== STEP 3: VALIDATE ===")
+        is_valid, errors = validate_gtfs_directory(staging_dir)
+        if not is_valid:
+            logger.error(f"Validation failed with {len(errors)} errors; {output_dir} was left unchanged:")
+            for err in errors:
+                logger.error(f" - {err}")
+            sys.exit(1)
+
+        os.makedirs(output_dir, exist_ok=True)
+        for filename in os.listdir(staging_dir):
+            shutil.copyfile(os.path.join(staging_dir, filename), os.path.join(output_dir, filename))
 
     logger.info("=== PIPELINE RUN COMPLETE: GTFS IS VALID AND READY ===")
 

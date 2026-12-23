@@ -39,6 +39,7 @@ rail-project/
 │   └── PHASE4_DATA_SCIENCE.md
 ├── data/
 │   ├── stations.json          # seed station reference data (Phase 1)
+│   ├── track.json             # real track geometry from OpenStreetMap (Phase 1)
 │   ├── gtfs/                  # generated GTFS CSVs (Phase 2 output)
 │   │   ├── stops.txt
 │   │   ├── routes.txt

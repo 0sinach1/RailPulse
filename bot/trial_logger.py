@@ -8,11 +8,13 @@
 import argparse
 import csv
 import getpass
+import http.client
 import json
 import math
 import os
 import secrets
 import sys
+import time
 import urllib.error
 import urllib.request
 from datetime import datetime, timedelta, timezone
@@ -28,6 +30,11 @@ DEFAULT_DIR = Path.home() / "railpulse-trial"
 STATION_RADIUS_METERS = 150.0
 MAX_GAP_SECONDS = 60  # The trial target is an update at least this often.
 MAX_NOTE_LENGTH = 200
+RETRY_SECONDS = 10
+
+
+class ConnectionProblem(Exception):
+    """A temporary failure to reach Telegram. Waiting updates stay on its server for 24 hours."""
 
 
 class Store:
@@ -134,14 +141,16 @@ def telegram_api(token: str) -> ApiCall:
             with urllib.request.urlopen(request, timeout=params["timeout"] + 30) as response:
                 return json.load(response)["result"]
         except urllib.error.HTTPError as exc:
+            if exc.code == 429 or exc.code >= 500:
+                raise ConnectionProblem(f"HTTP {exc.code}") from exc
             reasons = {
                 401: "the bot token is wrong",
                 404: "the bot token is wrong",
                 409: "another program or webhook is already reading this bot; use a separate bot for the trial",
             }
             sys.exit(f"Telegram refused the request: {reasons.get(exc.code, f'HTTP {exc.code}')}.")
-        except OSError as exc:
-            sys.exit(f"Could not reach Telegram ({exc}). Nothing is lost if you run this again within 24 hours.")
+        except (OSError, http.client.HTTPException, json.JSONDecodeError) as exc:
+            raise ConnectionProblem(str(exc)) from exc
 
     return call
 
@@ -149,6 +158,7 @@ def telegram_api(token: str) -> ApiCall:
 def collect(store: Store, call: ApiCall, watch: bool = False) -> None:
     """
     Fetches waiting updates until none are left, or forever when watch is set.
+    When watching, a dropped connection is retried until it comes back.
     Asking for offset N tells Telegram to delete everything before N, so each batch is on disk first.
     """
     before = len(store.seen)
@@ -161,7 +171,14 @@ def collect(store: Store, call: ApiCall, watch: bool = False) -> None:
         }
         if offset is not None:
             params["offset"] = offset
-        updates = call(params)
+        try:
+            updates = call(params)
+        except ConnectionProblem as exc:
+            if not watch:
+                sys.exit(f"Could not reach Telegram ({exc}). Nothing is lost if you run this again within 24 hours.")
+            print(f"{datetime.now(LAGOS):%H:%M:%S} Connection lost; trying again in {RETRY_SECONDS}s. Nothing is lost.")
+            time.sleep(RETRY_SECONDS)
+            continue
         for update in updates:
             handle_update(store, update)
         if updates:
@@ -225,6 +242,8 @@ def clock(timestamp: int) -> str:
 
 def report(store: Store) -> None:
     """Prints each ride and rewrites station_times.csv, which holds no names, labels or positions."""
+    if not STATIONS_PATH.exists():
+        sys.exit(f"Station list not found. Put the repo's data/stations.json at {STATIONS_PATH}")
     stations = [s for s in json.loads(STATIONS_PATH.read_text(encoding="utf-8"))["stations"] if s["lat"] is not None]
     rides = summarize_rides(store.rows(), stations)
     print(f"n = {len(rides)} rides shared by {len({r['captain'] for r in rides})} captains")
@@ -269,7 +288,7 @@ def main() -> None:
     parser.add_argument("command", choices=["collect", "watch", "report", "delete"])
     parser.add_argument("--dir", type=Path, default=DEFAULT_DIR, help="Private data folder (default: ~/railpulse-trial)")
     args = parser.parse_args()
-    if STATIONS_PATH.parent.parent in [args.dir.resolve(), *args.dir.resolve().parents]:
+    if STATIONS_PATH.exists() and STATIONS_PATH.parent.parent in [args.dir.resolve(), *args.dir.resolve().parents]:
         sys.exit("Choose a folder outside the repository, so locations cannot be committed.")
 
     store = Store(args.dir)

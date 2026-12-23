@@ -12,7 +12,7 @@
 | Command | What it does |
 |---|---|
 | `python bot/trial_logger.py collect` | Saves everything waiting, then stops. **Run at least once every 24 hours**: Telegram deletes older updates. |
-| `python bot/trial_logger.py watch` | Keeps saving until you press Ctrl+C. Use it for the solo test. |
+| `python bot/trial_logger.py watch` | Keeps saving until you press Ctrl+C, reconnecting if the internet drops. Use it for the solo test. |
 | `python bot/trial_logger.py report` | Shows coverage and station times for each ride. |
 | `python bot/trial_logger.py delete` | Deletes raw locations and the captain list. Run it when the trial ends. |
 

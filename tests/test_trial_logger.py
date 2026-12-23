@@ -8,8 +8,9 @@ import io
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
-from bot.trial_logger import Store, collect, report
+from bot.trial_logger import ConnectionProblem, Store, collect, report
 
 WUPA, IDU = (9.024683, 7.3949), (9.04638, 7.342841)
 T0 = 1893481200  # 2030-01-01 08:00 in Lagos
@@ -93,6 +94,27 @@ class TestTrialLogger(unittest.TestCase):
         restarted = Store(self.folder)
         self.run_quietly(collect, restarted, self.telegram)
         self.assertEqual([r["time"] for r in restarted.rows()], [T0 + s for s in range(150)])
+
+    def test_watch_reconnects_but_collect_stops(self):
+        self.join()
+        self.telegram.share(WUPA, T0, first=True)
+        steps = iter(["drop", "ok", "drop", "ok", "stop"])
+
+        def unreliable(params):
+            step = next(steps)
+            if step == "drop":
+                raise ConnectionProblem("timed out")
+            if step == "stop":
+                raise KeyboardInterrupt
+            return self.telegram(params)
+
+        with mock.patch("bot.trial_logger.time.sleep") as sleep, self.assertRaises(KeyboardInterrupt):
+            self.run_quietly(collect, self.store, unreliable, True)
+        self.assertEqual(sleep.call_count, 2)
+        self.assertEqual(len(self.store.rows()), 1)
+
+        with self.assertRaises(SystemExit):
+            self.run_quietly(collect, self.store, mock.Mock(side_effect=ConnectionProblem("timed out")))
 
     def test_leave_deletes_only_that_captains_data(self):
         self.join(1)

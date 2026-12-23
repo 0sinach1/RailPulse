@@ -1,11 +1,11 @@
 // trainAnimation.js — 2D train markers and the fading "ghost train" trail behind them.
-// Reads: scheduled trips and route stops via dataService. Writes: nothing.
+// Reads: scheduled trips and route paths via dataService. Writes: nothing.
 //
 // The position shown is interpolated from SCHEDULED GTFS times, not a live GPS feed —
 // no such feed exists (README.md). When Phase 3 produces real rider-reported positions,
 // replace positionForTrip()'s time source; the trail rendering below is unchanged by that.
 
-import { getScheduledTrips, getStopsForRoute, getCalendar } from './dataService.js';
+import { getScheduledTrips, getRoutePath, getCalendar } from './dataService.js';
 import { trailDistanceMeters, trailColor, trailWidth, animationTickMs, scheduleUtcOffsetMinutes } from './config.js';
 
 function toLocal(date) {
@@ -51,21 +51,16 @@ function parseGtfsTime(value) {
   return hours * 3600 + minutes * 60 + seconds;
 }
 
-// Ordered located stops for a route, with cumulative along-track distance in metres.
+// The route's path with cumulative along-track distance in metres at every point, and which
+// point is each station.
 function buildRouteGeometry(routeId) {
-  return getStopsForRoute(routeId).then((stops) => {
-    const located = stops.filter((stop) => stop.lat !== null && stop.lng !== null);
-    const latLngs = located.map((stop) => L.latLng(stop.lat, stop.lng));
+  return getRoutePath(routeId).then(({ points, stopIndexes }) => {
+    const latLngs = points.map(([lat, lng]) => L.latLng(lat, lng));
     const cumulative = [0];
     for (let index = 1; index < latLngs.length; index += 1) {
       cumulative.push(cumulative[index - 1] + latLngs[index - 1].distanceTo(latLngs[index]));
     }
-    return {
-      stopIds: located.map((stop) => stop.id),
-      latLngs,
-      cumulative,
-      totalMeters: cumulative[cumulative.length - 1] ?? 0,
-    };
+    return { stopIndexes, latLngs, cumulative, totalMeters: cumulative[cumulative.length - 1] ?? 0 };
   });
 }
 
@@ -107,7 +102,7 @@ function positionForTrip(trip, geometry, nowSeconds) {
       ...stop,
       arrivalSeconds: parseGtfsTime(stop.arrival),
       departureSeconds: parseGtfsTime(stop.departure),
-      pathIndex: geometry.stopIds.indexOf(stop.stopId),
+      pathIndex: geometry.stopIndexes[stop.stopId] ?? -1,
     }))
     .filter((stop) => stop.pathIndex >= 0 && stop.arrivalSeconds !== null && stop.departureSeconds !== null);
 

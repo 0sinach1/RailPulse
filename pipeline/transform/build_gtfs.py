@@ -6,27 +6,12 @@
 
 import json
 import logging
-import math
 import os
-from datetime import datetime, timedelta
+from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
 import pandas as pd
 
 logger = logging.getLogger(__name__)
-
-EARTH_RADIUS_METERS = 6371000.0
-
-
-def haversine_distance(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
-    """Calculates distance in meters between two lat/lng points using the Haversine formula."""
-    phi1 = math.radians(lat1)
-    phi2 = math.radians(lat2)
-    delta_phi = math.radians(lat2 - lat1)
-    delta_lambda = math.radians(lon2 - lon1)
-
-    a = math.sin(delta_phi / 2.0) ** 2 + math.cos(phi1) * math.cos(phi2) * math.sin(delta_lambda / 2.0) ** 2
-    c = 2.0 * math.atan2(math.sqrt(a), math.sqrt(1.0 - a))
-    return EARTH_RADIUS_METERS * c
 
 
 def parse_iso_time(iso_str: str) -> datetime:
@@ -39,18 +24,9 @@ def format_gtfs_time(dt: datetime) -> str:
     return dt.strftime("%H:%M:%S")
 
 
-def format_gtfs_date(date_str: str, default_distant: str = "20271231") -> str:
-    """Converts YYYY-MM-DD to GTFS YYYYMMDD."""
-    if not date_str:
-        return default_distant
-    cleaned = date_str.replace("-", "").strip()
-    if len(cleaned) == 8 and cleaned.isdigit():
-        return cleaned
-    try:
-        dt = datetime.fromisoformat(date_str)
-        return dt.strftime("%Y%m%d")
-    except Exception:
-        return default_distant
+def format_gtfs_date(date_str: str) -> str:
+    """Converts YYYY-MM-DD to GTFS YYYYMMDD. Raises ValueError on anything else; no date is ever substituted."""
+    return datetime.strptime(date_str.strip(), "%Y-%m-%d").strftime("%Y%m%d")
 
 
 WEEKDAY_ORDER = {
@@ -67,35 +43,22 @@ WEEKDAY_ORDER = {
 def create_trip(
     route: Dict[str, Any],
     scheduled_time: str,
-    calendar_pattern: Any = None,
-    direction: str = "outbound",
-    headsign: Optional[str] = None,
-    service_id: Optional[str] = None,
+    calendar_pattern: str,
+    direction: str,
 ) -> Dict[str, str]:
     """
     Factory pattern constructor (ARCHITECTURE.md §5) for GTFS trip records.
     Standardizes trip_id formatting ({line-id}-{HHMM}-{direction}) and headsigns.
-    Accepts (route, scheduled_time, calendar_pattern) per ARCHITECTURE.md or explicit service_id.
+    calendar_pattern is the service_id the trip runs under. direction is required because
+    the trip_id convention needs it and it must not be assumed.
     """
-    actual_service_id = service_id
-    if not actual_service_id:
-        if isinstance(calendar_pattern, str):
-            actual_service_id = calendar_pattern
-        elif isinstance(calendar_pattern, dict) and "service_id" in calendar_pattern:
-            actual_service_id = calendar_pattern["service_id"]
-        else:
-            actual_service_id = "service-default"
-
     hhmm = scheduled_time.replace(":", "")[:4]
-    trip_id = f"{route['id']}-{hhmm}-{direction}"
-
-    if not headsign:
-        headsign = route.get("terminus_b_name", "") if direction == "outbound" else route.get("terminus_a_name", "")
+    headsign = route["terminus_b_name"] if direction == "outbound" else route["terminus_a_name"]
 
     return {
-        "trip_id": trip_id,
+        "trip_id": f"{route['id']}-{hhmm}-{direction}",
         "route_id": route["id"],
-        "service_id": actual_service_id,
+        "service_id": calendar_pattern,
         "trip_headsign": headsign,
     }
 
@@ -113,7 +76,7 @@ def generate_service_id(days_active: List[str], effective_from: str, effective_t
         short_days = "-".join(d[:3] for d in sorted_days)
 
     start_fmt = format_gtfs_date(effective_from)
-    end_fmt = format_gtfs_date(effective_to, default_distant="open")
+    end_fmt = format_gtfs_date(effective_to) if effective_to else "open"
     return f"service-{short_days}-{start_fmt}-{end_fmt}"
 
 
@@ -182,7 +145,7 @@ def build_gtfs_datasets(
         days_active = rec["days_active"]
         effective_from = rec["effective_from"]
         effective_to = rec.get("effective_to")
-        direction = rec.get("direction", "outbound")
+        direction = rec["direction"]
 
         # Parse departure and arrival times
         try:
@@ -196,13 +159,31 @@ def build_gtfs_datasets(
             logger.warning(f"Skipping record where arrival ({arr_dt}) is not after departure ({dep_dt})")
             continue
 
-        total_duration_sec = (arr_dt - dep_dt).total_seconds()
+        # Get stations for route ordered by sequence
+        route_stations = [s for s in stations_data if route_id in s["line_ids"]]
+        route_stations.sort(key=lambda s: s["sequence"][route_id])
+
+        if direction == "inbound":
+            route_stations = list(reversed(route_stations))
+
+        # Published intermediate times must name this route's stops, in travel order.
+        intermediate_ids = [station["id"] for station in route_stations[1:-1]]
+        logged_ids = [stop["stop_id"] for stop in rec.get("stop_times", [])]
+        if logged_ids != [stop_id for stop_id in intermediate_ids if stop_id in logged_ids]:
+            logger.warning(f"Skipping {route_id} {direction} record: stop_times {logged_ids} are not intermediate stops in travel order")
+            continue
 
         # Generate service_id
-        service_id = generate_service_id(days_active, effective_from, effective_to)
+        try:
+            service_id = generate_service_id(days_active, effective_from, effective_to)
+        except ValueError as exc:
+            logger.warning(f"Skipping record with unparseable effective dates: {exc}")
+            continue
         if service_id not in calendar_map:
             start_date_gtfs = format_gtfs_date(effective_from)
-            end_date_gtfs = format_gtfs_date(effective_to)
+            # An unknown end date stays blank: the operator has not announced one, and inventing
+            # one would either expire the service or claim it runs longer than anyone has said.
+            end_date_gtfs = format_gtfs_date(effective_to) if effective_to else None
             all_days = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
             cal_entry: Dict[str, Any] = {"service_id": service_id}
             for d in all_days:
@@ -218,50 +199,42 @@ def build_gtfs_datasets(
             scheduled_time=dep_time_str,
             calendar_pattern=service_id,
             direction=direction,
-            headsign=rec.get("headsign"),
         )
         trip_id = trip_dict["trip_id"]
 
-        # Prevent duplicate trip_ids
+        # The same departure logged twice for the same service is a duplicate row, not a second train.
+        if any(t["trip_id"].startswith(trip_id) and t["service_id"] == service_id for t in trips_rows):
+            logger.warning(f"Skipping duplicate record: {trip_id} already exists in {service_id}")
+            continue
+
+        # The same departure under a different service_id is schedule history and must be kept, but
+        # GTFS needs trip_id to be unique. The suffix departs from the CODING_STANDARDS.md trip_id
+        # convention, which has no answer for this case; pending the project owner's decision.
         existing_trip_ids = {t["trip_id"] for t in trips_rows}
         if trip_id in existing_trip_ids:
             suffix = 2
             while f"{trip_id}-{suffix}" in existing_trip_ids:
                 suffix += 1
             trip_id = f"{trip_id}-{suffix}"
+            logger.warning(f"trip_id collision across services; using non-standard id {trip_id}")
             trip_dict["trip_id"] = trip_id
 
         trips_rows.append(trip_dict)
 
-        # Get stations for route ordered by sequence
-        route_stations = [s for s in stations_data if route_id in s["line_ids"]]
-        route_stations.sort(key=lambda s: s["sequence"][route_id])
-
-        if direction == "inbound":
-            route_stations = list(reversed(route_stations))
-
-        # Calculate cumulative along-track distances between stops
-        cumulative_dist = [0.0]
-        for i in range(1, len(route_stations)):
-            prev_s = route_stations[i - 1]
-            curr_s = route_stations[i]
-            dist = haversine_distance(prev_s["lat"], prev_s["lng"], curr_s["lat"], curr_s["lng"])
-            cumulative_dist.append(cumulative_dist[-1] + dist)
-
-        total_dist = cumulative_dist[-1] if cumulative_dist[-1] > 0 else 1.0
-
-        # Generate stop_times rows with distance-interpolated arrival and departure times
+        # Stops the source gave no time for are listed with blank times, which GTFS allows for
+        # untimed stops, rather than times estimated from distance.
+        arr_time_str = format_gtfs_time(arr_dt)
+        times_by_stop = {stop["stop_id"]: (stop["arrival_time"], stop["departure_time"]) for stop in rec.get("stop_times", [])}
+        times_by_stop[route_stations[0]["id"]] = (dep_time_str, dep_time_str)
+        times_by_stop[route_stations[-1]["id"]] = (arr_time_str, arr_time_str)
         for seq_idx, station in enumerate(route_stations, start=1):
-            fraction = cumulative_dist[seq_idx - 1] / total_dist
-            stop_dt = dep_dt + timedelta(seconds=fraction * total_duration_sec)
-            stop_time_str = format_gtfs_time(stop_dt)
-
+            arrival_time, departure_time = times_by_stop.get(station["id"], (None, None))
             stop_times_rows.append({
                 "trip_id": trip_id,
                 "stop_id": station["id"],
                 "stop_sequence": seq_idx,
-                "arrival_time": stop_time_str,
-                "departure_time": stop_time_str,
+                "arrival_time": arrival_time,
+                "departure_time": departure_time,
             })
 
     df_calendar = pd.DataFrame(list(calendar_map.values()))

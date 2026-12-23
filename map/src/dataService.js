@@ -1,11 +1,12 @@
 // dataService.js — the single data access module for the map (Repository pattern, ARCHITECTURE.md §1).
-// Reads: data/stations.json, and data/gtfs/*.txt when those files exist (Phase 2 output).
+// Reads: data/stations.json, data/track.json, and data/gtfs/*.txt when those files exist (Phase 2 output).
 // Writes: nothing. No other map module may fetch a data file directly.
 
 const DATA_BASE = new URL('../../data/', import.meta.url);
 
 let stationsFilePromise = null;
 let gtfsPromise = null;
+let trackPromise = null;
 
 function fetchJson(relativePath) {
   return fetch(new URL(relativePath, DATA_BASE)).then((response) => {
@@ -39,6 +40,12 @@ function parseCsv(text) {
 function loadStationsFile() {
   if (!stationsFilePromise) stationsFilePromise = fetchJson('stations.json');
   return stationsFilePromise;
+}
+
+// Track geometry is optional: without it lines fall back to straight segments between stations.
+function loadTrack() {
+  if (!trackPromise) trackPromise = fetchJson('track.json').catch(() => ({ lines: [] }));
+  return trackPromise;
 }
 
 // GTFS is optional: until Phase 2 has run, every table here is an empty array.
@@ -86,6 +93,20 @@ export function getStopsForRoute(routeId) {
       .filter((station) => station.line_ids.includes(routeId))
       .sort((a, b) => a.sequence[routeId] - b.sequence[routeId])
   );
+}
+
+// The path a route follows, in outbound order: { points: [[lat, lng], ...], stopIndexes: { stationId: index } }.
+// stopIndexes says which point is each station. Stations without a coordinate are absent.
+export function getRoutePath(routeId) {
+  return Promise.all([loadTrack(), getStopsForRoute(routeId)]).then(([track, stops]) => {
+    const line = track.lines.find((entry) => entry.id === routeId);
+    if (line) return { points: line.points, stopIndexes: line.stop_indexes };
+    const located = stops.filter((stop) => stop.lat !== null && stop.lng !== null);
+    return {
+      points: located.map((stop) => [stop.lat, stop.lng]),
+      stopIndexes: Object.fromEntries(located.map((stop, index) => [stop.id, index])),
+    };
+  });
 }
 
 export function getStationById(stationId) {

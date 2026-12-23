@@ -8,7 +8,8 @@
 
 import { train3DZoomThreshold, train3DModelUrl } from './config.js';
 
-const THREE_MODULE_URL = 'https://unpkg.com/three@0.160.1/build/three.module.js';
+const THREE_MODULE_URL = 'https://unpkg.com/three@0.160.1/build/three.module.min.js';
+// GLTFLoader imports the bare specifier 'three', resolved by the import map in map/index.html.
 const GLTF_LOADER_URL = 'https://unpkg.com/three@0.160.1/examples/jsm/loaders/GLTFLoader.js';
 
 const TRAIN_PIXEL_SIZE = 60;

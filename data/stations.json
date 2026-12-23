@@ -5,14 +5,18 @@
       "name": "Yellow Line",
       "color": "FFD700",
       "terminus_a": "abuja-metro",
-      "terminus_b": "airport"
+      "terminus_b": "airport",
+      "source": "Termini: Wikipedia: Abuja Light Rail (same source as the station records). Color: project choice, docs/DATA_MODEL.md section 2",
+      "last_verified": "2026-09-07"
     },
     {
       "id": "blue-line",
       "name": "Blue Line",
       "color": "1E90FF",
       "terminus_a": "idu",
-      "terminus_b": "gbazango"
+      "terminus_b": "gbazango",
+      "source": "Termini: Wikipedia: Abuja Light Rail (same source as the station records). Color: project choice, docs/DATA_MODEL.md section 2",
+      "last_verified": "2026-09-07"
     }
   ],
   "stations": [
@@ -229,7 +233,9 @@
   "map_default_view": {
     "lat": 9.0611,
     "lng": 7.3546,
-    "note": "Approximate system-wide center for initial map view only — not a station coordinate. Source: MetroDreamin' community map data."
+    "note": "Approximate system-wide center for initial map view only — not a station coordinate.",
+    "source": "MetroDreamin' community map data",
+    "last_verified": null
   },
   "_meta": {
     "coordinate_status": "All 12 unique stations (13 route stops) resolved to real OpenStreetMap node coordinates via Overpass API on 2026-09-09, matched by station name. No coordinate is estimated or fabricated; each record's source field names the exact OSM node it came from.",

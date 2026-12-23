@@ -17,6 +17,18 @@ logger = logging.getLogger(__name__)
 
 TIME_REGEX = re.compile(r"^\d{2}:\d{2}:\d{2}$")
 
+# Required columns per file, as defined in DATA_MODEL.md §2.
+REQUIRED_COLUMNS = {
+    "stops.txt": ["stop_id", "stop_name", "stop_lat", "stop_lon"],
+    "routes.txt": ["route_id", "route_short_name", "route_long_name", "route_color"],
+    "trips.txt": ["trip_id", "route_id", "service_id", "trip_headsign"],
+    "stop_times.txt": ["trip_id", "stop_id", "stop_sequence", "arrival_time", "departure_time"],
+    "calendar.txt": [
+        "service_id", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
+        "start_date", "end_date",
+    ],
+}
+
 
 def validate_gtfs_directory(gtfs_dir: str) -> Tuple[bool, List[str]]:
     """
@@ -25,8 +37,7 @@ def validate_gtfs_directory(gtfs_dir: str) -> Tuple[bool, List[str]]:
     """
     errors: List[str] = []
 
-    required_files = ["stops.txt", "routes.txt", "trips.txt", "stop_times.txt", "calendar.txt"]
-    for filename in required_files:
+    for filename in REQUIRED_COLUMNS:
         filepath = os.path.join(gtfs_dir, filename)
         if not os.path.exists(filepath):
             errors.append(f"Missing required GTFS file: {filename}")
@@ -42,6 +53,14 @@ def validate_gtfs_directory(gtfs_dir: str) -> Tuple[bool, List[str]]:
         calendar_df = pd.read_csv(os.path.join(gtfs_dir, "calendar.txt"), dtype=str)
     except Exception as exc:
         return False, [f"Failed to load GTFS files: {exc}"]
+
+    frames = dict(zip(REQUIRED_COLUMNS, [stops_df, routes_df, trips_df, stop_times_df, calendar_df]))
+    for filename, columns in REQUIRED_COLUMNS.items():
+        missing = [column for column in columns if column not in frames[filename].columns]
+        if missing:
+            errors.append(f"{filename} is missing required fields: {missing}")
+    if errors:
+        return False, errors
 
     # 1. Duplicate checks
     if stops_df["stop_id"].duplicated().any():
@@ -101,11 +120,16 @@ def validate_gtfs_directory(gtfs_dir: str) -> Tuple[bool, List[str]]:
             if pd.isna(lat) or pd.isna(lon) or str(lat).strip() == "" or str(lon).strip() == "" or str(lat).lower() == "null":
                 errors.append(f"Active station '{stop_id}' in active trip has null or missing coordinates in stops.txt")
 
-    # 5. Time format and monotonic increase
+    # 5. Time format and monotonic increase. Untimed intermediate stops (both times blank) are valid
+    #    GTFS and mean "not known"; the first and last stop of a trip must always be timed.
     for trip_id, group in grouped_stops:
         prev_seconds = -1
-        group_sorted = group.sort_values(by="stop_sequence")
-        for index, row in group_sorted.iterrows():
+        first_index, last_index = group.index[0], group.index[-1]
+        for index, row in group.iterrows():
+            if pd.isna(row["arrival_time"]) and pd.isna(row["departure_time"]):
+                if index in (first_index, last_index):
+                    errors.append(f"Trip '{trip_id}' has no time at its first or last stop '{row['stop_id']}'")
+                continue
             arr = str(row["arrival_time"]).strip()
             dep = str(row["departure_time"]).strip()
             if not TIME_REGEX.match(arr) or not TIME_REGEX.match(dep):
@@ -126,7 +150,14 @@ def validate_gtfs_directory(gtfs_dir: str) -> Tuple[bool, List[str]]:
     # 6. Calendar date validation
     for index, row in calendar_df.iterrows():
         start = str(row["start_date"]).strip()
-        end = str(row["end_date"]).strip()
+        if pd.isna(row["end_date"]):
+            logger.warning(
+                f"Calendar service '{row['service_id']}' has no end_date: none has been announced. "
+                "Strict GTFS consumers require one, so this feed is for RailPulse's own use until it is known."
+            )
+            end = start
+        else:
+            end = str(row["end_date"]).strip()
         if len(start) != 8 or not start.isdigit() or len(end) != 8 or not end.isdigit():
             errors.append(f"Calendar service '{row['service_id']}' has invalid date format (start: {start}, end: {end})")
         elif int(start) > int(end):

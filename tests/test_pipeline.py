@@ -1,93 +1,159 @@
-# test_pipeline.py — Unit and integration tests for Phase 2 Schedule Pipeline.
-# Tests ingest adapter, GTFS generation, validator, and incremental update history preservation.
+# test_pipeline.py — Unit and integration tests for the Phase 2 Schedule Pipeline.
+# What it does: Tests the ingest adapter, GTFS generation, validator, runner, and schedule history preservation.
+# What it reads: data/stations.json, data/schedule_log.csv, data/gtfs/, data/observations/.
+# What it writes: Nothing outside temporary directories.
 
 import os
-import shutil
 import tempfile
 import unittest
-from pipeline.ingest.sheets_adapter import ingest_schedule_sheet, parse_days_active
-from pipeline.transform.build_gtfs import (
-    build_gtfs_datasets,
-    haversine_distance,
-    create_trip,
-    generate_service_id,
-)
+
+import pandas as pd
+
+from pipeline.ingest.sheets_adapter import ingest_schedule_sheet, parse_days_active, parse_stop_times
+from pipeline.run_pipeline import run
+from pipeline.transform.build_gtfs import build_gtfs_datasets, create_trip, format_gtfs_date, generate_service_id
 from pipeline.validate.validate_gtfs import validate_gtfs_directory
+
+REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+STATIONS = os.path.join(REPO_ROOT, "data", "stations.json")
+SCHEDULE_LOG = os.path.join(REPO_ROOT, "data", "schedule_log.csv")
+PUBLISHED_GTFS = os.path.join(REPO_ROOT, "data", "gtfs")
+SIGNAGE = os.path.join(REPO_ROOT, "data", "observations", "2026-09-11-station-signage", "stop_times.txt")
+GTFS_FILES = ["stops.txt", "routes.txt", "trips.txt", "stop_times.txt", "calendar.txt"]
+
+HEADER = (
+    "route_id,scheduled_departure,scheduled_arrival_terminus,days_active,effective_from,"
+    "effective_to,direction,stop_times,source_type,source_url,notes,logged_at\n"
+)
+
+
+def fixture_row(hour="08", days="monday;tuesday", start="2030-01-01", end="", direction="outbound", stops="") -> str:
+    """One synthetic test row. Not real schedule data."""
+    return (
+        f"yellow-line,2030-01-01T{hour}:00:00+01:00,2030-01-01T{hour}:40:00+01:00,{days},"
+        f"{start},{end},{direction},{stops},manual_observation,,test fixture,2030-01-01\n"
+    )
 
 
 class TestPipeline(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-        cls.stations_path = os.path.join(cls.repo_root, "data", "stations.json")
-        cls.sample_schedule = os.path.join(cls.repo_root, "data", "schedule_log.csv")
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.temp_dir = temp.name
+        self.gtfs_out = os.path.join(self.temp_dir, "gtfs")
+
+    def write_log(self, *rows: str) -> str:
+        path = os.path.join(self.temp_dir, "schedule.csv")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(HEADER + "".join(rows))
+        return path
+
+    def build(self, *rows: str):
+        return build_gtfs_datasets(ingest_schedule_sheet(self.write_log(*rows)), STATIONS, self.gtfs_out)
 
     def test_days_active_parser(self):
-        self.assertEqual(parse_days_active("monday;tuesday;wednesday"), ["monday", "tuesday", "wednesday"])
-        self.assertEqual(parse_days_active("friday, saturday"), ["friday", "saturday"])
-        self.assertEqual(parse_days_active("mon, tue, wed, thu, fri"), ["monday", "tuesday", "wednesday", "thursday", "friday"])
+        self.assertEqual(parse_days_active("monday;tuesday"), ["monday", "tuesday"])
+        self.assertEqual(parse_days_active("mon, tue, fri"), ["monday", "tuesday", "friday"])
         self.assertIsNone(parse_days_active(""))
         self.assertIsNone(parse_days_active(None))
+        # One bad day rejects the value rather than quietly shortening the schedule.
+        self.assertIsNone(parse_days_active("monday;tusday"))
 
-    def test_haversine_distance(self):
-        # As the crow flies, distance between Abuja Metro station and Airport station is ~22.4km
-        dist = haversine_distance(9.0504383, 7.4717895, 9.00671, 7.272395)
-        self.assertTrue(20000 < dist < 25000, f"Unexpected distance: {dist}")
+    def test_missing_or_invalid_direction_is_skipped_not_assumed(self):
+        path = self.write_log(fixture_row(direction=""), fixture_row(direction="north"), fixture_row())
+        with self.assertLogs("pipeline.ingest.sheets_adapter", "WARNING") as logs:
+            self.assertEqual(len(ingest_schedule_sheet(path)), 1)
+        self.assertEqual(len(logs.output), 2)
 
     def test_create_trip_factory(self):
         route = {"id": "yellow-line", "terminus_a_name": "Abuja Metro", "terminus_b_name": "Airport"}
-        # Test positional invocation per ARCHITECTURE.md §5: (route, scheduled_time, calendar_pattern)
-        trip = create_trip(route, "08:00:00", "service-weekday-20260529-open", "outbound")
-        self.assertEqual(trip["trip_id"], "yellow-line-0800-outbound")
-        self.assertEqual(trip["trip_headsign"], "Airport")
-        self.assertEqual(trip["service_id"], "service-weekday-20260529-open")
+        self.assertEqual(
+            create_trip(route, "09:00:00", "service-x", "inbound"),
+            {
+                "trip_id": "yellow-line-0900-inbound",
+                "route_id": "yellow-line",
+                "service_id": "service-x",
+                "trip_headsign": "Abuja Metro",
+            },
+        )
 
-        # Test with dict calendar pattern
-        trip_dict = create_trip(route, "09:00:00", {"service_id": "service-2"}, "inbound")
-        self.assertEqual(trip_dict["trip_id"], "yellow-line-0900-inbound")
-        self.assertEqual(trip_dict["trip_headsign"], "Abuja Metro")
+    def test_dates_are_never_substituted(self):
+        weekdays = ["monday", "tuesday", "wednesday", "thursday", "friday"]
+        self.assertEqual(generate_service_id(weekdays, "2030-01-01", None), "service-weekday-20300101-open")
+        with self.assertRaises(ValueError):
+            format_gtfs_date("sometime soon")
+        with self.assertLogs("pipeline.transform.build_gtfs", "WARNING"):
+            datasets = self.build(fixture_row(end="sometime soon"), fixture_row(hour="09"))
+        self.assertEqual(len(datasets["trips"]), 1)
+        self.assertTrue(datasets["calendar"]["end_date"].isna().all())
 
-    def test_generate_service_id(self):
-        sid = generate_service_id(["monday", "tuesday", "wednesday", "thursday", "friday"], "2026-05-29", None)
-        self.assertEqual(sid, "service-weekday-20260529-open")
+    def test_intermediate_stop_times_are_blank_not_interpolated(self):
+        self.build(fixture_row())
+        times = pd.read_csv(os.path.join(self.gtfs_out, "stop_times.txt"), dtype=str)
+        self.assertEqual(times["arrival_time"].iloc[[0, -1]].tolist(), ["08:00:00", "08:40:00"])
+        self.assertTrue(times["arrival_time"].iloc[1:-1].isna().all())
+        self.assertEqual(validate_gtfs_directory(self.gtfs_out), (True, []))
 
-        sid_weekend = generate_service_id(["saturday", "sunday"], "2026-10-01", "2026-10-02")
-        self.assertEqual(sid_weekend, "service-weekend-20261001-20261002")
+    def test_logged_stop_times_are_published_and_gaps_stay_blank(self):
+        self.build(fixture_row(stops="stadium 08:04:00/08:05:00; wupa 08:20:00/08:21:00"))
+        times = pd.read_csv(os.path.join(self.gtfs_out, "stop_times.txt"), dtype=str).set_index("stop_id")
+        self.assertEqual(times.loc["stadium", ["arrival_time", "departure_time"]].tolist(), ["08:04:00", "08:05:00"])
+        self.assertEqual(times["arrival_time"].notna().sum(), 4)
+        self.assertEqual(validate_gtfs_directory(self.gtfs_out), (True, []))
 
-    def test_ingest_and_validation_end_to_end(self):
-        with tempfile.TemporaryDirectory() as temp_dir:
-            gtfs_out = os.path.join(temp_dir, "gtfs")
-            recs = ingest_schedule_sheet(self.sample_schedule)
-            self.assertEqual(len(recs), 12)
+    def test_bad_stop_times_skip_the_row(self):
+        self.assertEqual(parse_stop_times(""), [])
+        self.assertIsNone(parse_stop_times("stadium 8:04"))
+        with self.assertLogs("pipeline.transform.build_gtfs", "WARNING") as logs:
+            datasets = self.build(
+                fixture_row(stops="gwagwa 08:04:00/08:05:00"),  # not on this line
+                fixture_row(stops="wupa 08:04:00/08:05:00; stadium 08:20:00/08:21:00"),  # wrong order
+                fixture_row(hour="09"),
+            )
+        self.assertEqual(len(logs.output), 2)
+        self.assertEqual(len(datasets["trips"]), 1)
 
-            datasets = build_gtfs_datasets(recs, self.stations_path, gtfs_out)
-            self.assertEqual(len(datasets["stops"]), 12)
-            self.assertEqual(len(datasets["routes"]), 2)
-            self.assertEqual(len(datasets["trips"]), 12)
+    def test_validator_rejects_untimed_terminus_and_missing_column(self):
+        self.build(fixture_row())
+        path = os.path.join(self.gtfs_out, "stop_times.txt")
+        times = pd.read_csv(path, dtype=str)
+        broken = times.copy()
+        broken.loc[broken.index[-1], ["arrival_time", "departure_time"]] = None
+        broken.to_csv(path, index=False)
+        self.assertFalse(validate_gtfs_directory(self.gtfs_out)[0])
+        times.drop(columns="departure_time").to_csv(path, index=False)
+        self.assertFalse(validate_gtfs_directory(self.gtfs_out)[0])
 
-            is_valid, errors = validate_gtfs_directory(gtfs_out)
-            self.assertTrue(is_valid, f"Validation failed with errors: {errors}")
+    def test_new_schedule_preserves_history_and_duplicates_are_skipped(self):
+        with self.assertLogs("pipeline.transform.build_gtfs", "WARNING"):
+            datasets = self.build(fixture_row(end="2030-01-31"), fixture_row(start="2030-02-01"), fixture_row(start="2030-02-01"))
+        self.assertEqual(
+            datasets["calendar"]["service_id"].tolist(),
+            ["service-mon-tue-20300101-20300131", "service-mon-tue-20300201-open"],
+        )
+        self.assertEqual(len(datasets["trips"]), 2)
+        self.assertEqual(validate_gtfs_directory(self.gtfs_out), (True, []))
 
-    def test_incremental_schedule_update_preserves_history(self):
-        """Re-running the pipeline after adding an adjusted schedule creates a new service_id without overwriting."""
-        with tempfile.TemporaryDirectory() as temp_dir:
-            test_csv = os.path.join(temp_dir, "schedule.csv")
-            shutil.copyfile(self.sample_schedule, test_csv)
+    def test_failed_validation_leaves_published_feed_untouched(self):
+        os.makedirs(self.gtfs_out)
+        marker = os.path.join(self.gtfs_out, "stops.txt")
+        with open(marker, "w", encoding="utf-8") as f:
+            f.write("previous release")
+        # start_date after end_date is only caught by the validator.
+        path = self.write_log(fixture_row(start="2030-02-01", end="2030-01-01"))
+        with self.assertRaises(SystemExit):
+            run(path, STATIONS, self.gtfs_out)
+        with open(marker, encoding="utf-8") as f:
+            self.assertEqual(f.read(), "previous release")
 
-            # Append an adjusted holiday service
-            with open(test_csv, "a", encoding="utf-8") as f:
-                f.write('yellow-line,2026-10-01T12:00:00+01:00,2026-10-01T12:45:00+01:00,"saturday;sunday",2026-10-01,2026-10-02,outbound,official_post,https://fcta.gov.ng,Independence Day special schedule,2026-09-20T10:00:00+01:00\n')
+    def test_published_feed_matches_log_and_signage(self):
+        run(SCHEDULE_LOG, STATIONS, self.gtfs_out)
+        for filename in GTFS_FILES:
+            with open(os.path.join(self.gtfs_out, filename)) as built, open(os.path.join(PUBLISHED_GTFS, filename)) as published:
+                self.assertEqual(built.read(), published.read(), f"data/gtfs/{filename} is stale; re-run the pipeline")
 
-            gtfs_out = os.path.join(temp_dir, "gtfs")
-            recs = ingest_schedule_sheet(test_csv)
-            self.assertEqual(len(recs), 13)
-
-            datasets = build_gtfs_datasets(recs, self.stations_path, gtfs_out)
-            # Calendar should now have 2 distinct service_ids
-            self.assertEqual(len(datasets["calendar"]), 2)
-
-            is_valid, errors = validate_gtfs_directory(gtfs_out)
-            self.assertTrue(is_valid, f"Validation failed with errors: {errors}")
+        with open(SIGNAGE) as sign, open(os.path.join(PUBLISHED_GTFS, "stop_times.txt")) as published:
+            self.assertEqual(sign.read(), published.read(), "published times differ from the station sign")
 
 
 if __name__ == "__main__":

@@ -1,2 +1,2 @@
 service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date
-service-weekday-20260529-open,1,1,1,1,1,0,0,20260529,20271231
+service-weekday-20260911-open,1,1,1,1,1,0,0,20260911,

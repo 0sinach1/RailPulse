@@ -18,7 +18,8 @@
 | Schedule data storage | **Google Sheets** → exported CSV | Phone-editable, zero setup, good enough at this data volume |
 | Automation / ETL | **n8n** (cloud free tier) | Already used elsewhere in this person's work; handles polling, form-to-sheet, scheduled jobs |
 | Data reshaping (CSV → GTFS) | **Python + pandas**, run as a script (locally or in a scheduled n8n step calling a small Python service) | Standard tool for this exact job |
-| Crowdsourced live pings | **Telegram Bot API** (primary), simple web form embedded in the map (fallback) | Structured input, free, buildable in n8n |
+| Crowdsourced live pings | **Telegram Bot API** (primary), simple web form embedded in the map (fallback) | Structured input, free |
+| Report bot and storage (Phase 3) | **Cloudflare Workers + D1** free plan | Replaces n8n for reports: n8n Cloud has only a trial. Over the free limit, requests fail until the next day (UTC) |
 | Data science / modeling | **Python**: pandas, scikit-learn, statsmodels; **matplotlib/plotly** for charts | Standard, well-documented, matches stated ML background |
 | Version control | Git repo, this folder structure | — |
 
@@ -46,7 +47,7 @@ rail-project/
 │   │   ├── trips.txt
 │   │   ├── stop_times.txt
 │   │   └── calendar.txt
-│   └── pings/                 # raw crowdsourced position reports (Phase 3 output)
+│   └── pings/                 # cleaned report export only, not built yet; raw reports stay in D1
 │       └── pings.csv
 ├── map/                        # Phase 1 — the deployable static site
 │   ├── index.html
@@ -64,8 +65,16 @@ rail-project/
 │   │   └── build_gtfs.py        # pandas reshaping logic
 │   └── validate/
 │       └── validate_gtfs.py     # sanity checks before publishing a new GTFS version
-├── bot/                          # Phase 3 — Telegram bot (or n8n workflow export)
-│   └── telegram_bot_flow.json    # n8n workflow definition
+├── wrangler.jsonc                # Cloudflare settings for the report bot
+├── bot/                          # Phase 3 — Telegram bot
+│   ├── trial_logger.py           # temporary train captain trial tool
+│   └── worker/                   # report bot, a Cloudflare Worker
+│       ├── index.js              # web entry point, Telegram connection
+│       ├── conversation.js       # messages and buttons
+│       ├── parseReport.js        # reads typed reports
+│       ├── network.js            # stations and directions, from stations.json
+│       ├── keyedHash.js          # reporter codes and the Telegram secret
+│       └── reportStore.js        # only module that touches the database
 └── analysis/                     # Phase 4 — notebooks/scripts
     ├── delay_eda.py               # exploratory analysis, the ~100-trip checkpoint chart
     └── delay_model.py             # regression/prediction model
@@ -91,7 +100,7 @@ Telegram bot input and the fallback web form both produce the *same* ping record
 A single `create_trip(route, scheduled_time, calendar_pattern)` factory function is the only place that constructs a GTFS trip record. Prevents inconsistent trip-id formatting or missing fields as more schedule sources get added over time.
 
 ### 6. Observer-ish / event-driven — n8n workflows
-n8n workflows (RSS poll → sheet row, Telegram message → pings.csv row) are treated as event producers. They don't call analysis code directly; they only ever append normalized rows to a data store. Anything downstream (GTFS build, delay analysis) runs independently and reads from that store. This keeps ingestion and analysis fully decoupled — one can be down/broken without affecting the other.
+n8n workflows (RSS poll → sheet row) and the report bot (Telegram message → `pings` row) are treated as event producers. They don't call analysis code directly; they only ever append normalized rows to a data store. Anything downstream (GTFS build, delay analysis) runs independently and reads from that store. This keeps ingestion and analysis fully decoupled — one can be down/broken without affecting the other.
 
 ### 7. Fail-soft / graceful degradation (a principle, not a formal pattern)
 Every component must assume the data feeding it is incomplete: the map must render with partial station data, `build_gtfs.py` must skip malformed rows with a logged warning rather than crashing, and Phase 4 models must handle small/sparse samples without failing outright (e.g., fall back to simple descriptive stats below the ~100-trip threshold rather than attempting regression on insufficient data — see `PHASE4_DATA_SCIENCE.md`).

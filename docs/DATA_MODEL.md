@@ -118,7 +118,9 @@ This is what every `pipeline/ingest/*.py` adapter must output, regardless of sou
 
 `source_type` enum: `official_post` (NRC/AMRC statement), `nrc_site` (schedules page), `manual_observation` (you riding and confirming a time).
 
-## 4. Crowdsourced ping record (`data/pings/pings.csv`, Phase 3)
+## 4. Crowdsourced ping record (Phase 3)
+
+Stored in the report bot's private Cloudflare D1 database, table `pings` (project owner's decision, 2026-12-27). The GitHub repo is public, so raw reports are never committed. Any `data/pings/pings.csv` published later must leave out `raw_text`, `gps_lat`, `gps_lng` and `reporter_key`.
 
 The common output shape for both the Telegram bot and the fallback web form (Strategy pattern, per `ARCHITECTURE.md`) — consumers never know which channel produced a row.
 
@@ -126,13 +128,15 @@ The common output shape for both the Telegram bot and the fallback web form (Str
 |---|---|---|
 | ping_id | string | UUID, generated at ingestion |
 | route_id | string | `yellow-line` / `blue-line`, nullable if reporter unsure |
+| direction | enum, nullable | `outbound` / `inbound`, as in section 3; null if the reporter is unsure. Without it a report cannot be matched to a trip |
 | nearest_station_id | string | from the station id list |
-| reported_status | enum | `on_time`, `delayed`, `waiting_no_train`, `boarded`, `other` |
+| reported_status | enum | `arrived`, `left`, `on_time`, `delayed`, `waiting_no_train`, `boarded`, `other`. Only `arrived` and `left` give an actual train time |
 | delay_minutes_estimate | number, nullable | only if reporter gives one; never inferred/guessed by the system |
 | reported_at | timestamp | when the report was sent |
 | channel | enum | `telegram`, `web_form` |
 | raw_text | string, nullable | original free-text message if from Telegram, for later re-parsing if the parser missed something |
-| gps_lat / gps_lng | number, nullable | only if reporter's device provided it; optional in both channels |
+| gps_lat / gps_lng | number, nullable | only if reporter's device provided it; optional in both channels. **Not stored at present**: the bot uses a shared location once to find the station. If stored later, delete after 7 days and tell reporters first |
+| reporter_key | string | code for the reporter that changes daily (UTC), used for limits, agreement counts and deletion. Never a Telegram id; never published |
 
 ## 5. Delay analysis record (derived, Phase 4 input)
 

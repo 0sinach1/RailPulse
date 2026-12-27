@@ -1,0 +1,13 @@
+// Cloudflare settings for the report bot (bot/worker). At the repo root so Cloudflare finds it
+// without extra settings. "name" must match the Worker's name in the Cloudflare dashboard.
+// BOT_TOKEN is a secret added in the dashboard, never here.
+{
+  "name": "railpulse",
+  "main": "bot/worker/index.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  // A preview copy could take over the live bot's webhook.
+  "preview_urls": false,
+  // No database_id: Cloudflare creates the database on first deploy and reuses it afterwards.
+  "d1_databases": [{ "binding": "DB", "database_name": "railpulse-reports" }]
+}

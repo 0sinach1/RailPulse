@@ -1,3 +1,27 @@
+# Bots
+
+- **Report bot** (`worker/`): the Phase 3 bot riders use to report trains.
+- **Trial logger** (`trial_logger.py`): temporary, for the train captain trial. See below.
+
+**Each needs its own bot from @BotFather.** Setting up the report bot on the trial bot's token stops the trial logger receiving messages.
+
+# Report bot
+
+Runs on Cloudflare's free plan and stores reports in a private Cloudflare D1 database. It uses no outside packages.
+
+## Set up once
+
+1. In @BotFather, create a new bot and keep its token private.
+2. In the Cloudflare dashboard, create a Worker from this GitHub repo. Name it `railpulse` and leave the build settings as they are.
+3. In the Worker's settings, add a variable of type **Secret** named `BOT_TOKEN` and paste the token.
+4. Open `https://railpulse.<your-subdomain>.workers.dev/setup`. It should say "Ready" and name your bot.
+
+Merging to `main` then updates the bot automatically. If you ever replace the token, open `/setup` again. Replacing it also changes the reporter codes, so `/delete` can no longer find reports made before the change.
+
+## Tests
+
+`node --test tests/report_bot.test.mjs` (Node 22.13 or newer).
+
 # Train captain trial logger
 
 `trial_logger.py` saves the live locations that trial riders share with a Telegram bot. It is a temporary trial tool, not the Phase 3 bot in `docs/PHASE3_CROWDSOURCE.md`. It needs Python 3.9+ and nothing else.

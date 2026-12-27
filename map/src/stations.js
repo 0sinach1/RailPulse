@@ -10,6 +10,9 @@ function escapeHtml(value) {
   }[character]));
 }
 
+// Readable names for the connects_to ids in stations.json. An unlisted id is shown as is.
+const CONNECTION_NAMES = { 'abuja-kaduna-nrc-line': 'Abuja–Kaduna line (NRC)' };
+
 function popupHtml(station, routeNamesById) {
   const lineNames = station.line_ids.map((id) => routeNamesById.get(id) ?? id).join(', ');
   const rows = [
@@ -17,7 +20,7 @@ function popupHtml(station, routeNamesById) {
     `<div class="popup-line"><span>Interchange</span> ${station.is_interchange ? 'Yes' : 'No'}</div>`,
   ];
   if (station.is_interchange && Array.isArray(station.connects_to) && station.connects_to.length > 0) {
-    rows.push(`<div class="popup-line"><span>Connects to</span> ${escapeHtml(station.connects_to.join(', '))}</div>`);
+    rows.push(`<div class="popup-line"><span>Connects to</span> ${escapeHtml(station.connects_to.map((id) => CONNECTION_NAMES[id] ?? id).join(', '))}</div>`);
   }
   // Unknown values are shown as unknown rather than filled in with a placeholder.
   rows.push(`<div class="popup-line"><span>Fare zone</span> ${station.fare_zone === null ? 'Not known yet' : escapeHtml(station.fare_zone)}</div>`);

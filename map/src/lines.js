@@ -19,6 +19,8 @@ export function renderLines(map) {
             opacity: 0.9,
             interactive: false,
           }).addTo(map);
+          // Lines and stations load in parallel; keep lines underneath whichever finishes first.
+          polyline.bringToBack();
 
           return { routeId: route.id, color: route.color, latLngs, polyline };
         })

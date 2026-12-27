@@ -6,61 +6,20 @@
 // replace positionForTrip()'s time source; the trail rendering below is unchanged by that.
 
 import { getScheduledTrips, getRoutePath, getCalendar } from './dataService.js';
-import { trailDistanceMeters, trailColor, trailWidth, animationTickMs, scheduleUtcOffsetMinutes } from './config.js';
-
-function toLocal(date) {
-  return new Date(date.getTime() + scheduleUtcOffsetMinutes * 60 * 1000);
-}
-
-function secondsSinceMidnightLocal(date) {
-  return Math.floor(toLocal(date).getTime() / 1000) % 86400;
-}
-
-const WEEKDAY_FIELDS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
-
-// GTFS calendar dates are YYYYMMDD, compared as integers against today's local date.
-function localDateNumber(date) {
-  const local = toLocal(date);
-  return local.getUTCFullYear() * 10000 + (local.getUTCMonth() + 1) * 100 + local.getUTCDate();
-}
-
-// service_ids running today. A service with no calendar row is not assumed to run —
-// an unknown service is missing data, not an active one.
-function serviceIdsActiveOn(calendar, date) {
-  const today = localDateNumber(date);
-  const weekdayField = WEEKDAY_FIELDS[toLocal(date).getUTCDay()];
-  return new Set(
-    calendar
-      .filter((service) => {
-        const start = Number(service.start_date);
-        // A blank end_date means none has been announced, so the service is treated as open-ended.
-        const end = service.end_date === '' ? Infinity : Number(service.end_date);
-        if (Number.isNaN(start) || Number.isNaN(end)) return false;
-        return service[weekdayField] === '1' && today >= start && today <= end;
-      })
-      .map((service) => service.service_id)
-  );
-}
-
-// GTFS allows hours past 24 for trips running after midnight.
-function parseGtfsTime(value) {
-  const parts = String(value).split(':');
-  if (parts.length !== 3) return null;
-  const [hours, minutes, seconds] = parts.map(Number);
-  if ([hours, minutes, seconds].some(Number.isNaN)) return null;
-  return hours * 3600 + minutes * 60 + seconds;
-}
+import { trailDistanceMeters, trailColor, trailWidth, animationTickMs } from './config.js';
+import { createLaneShift } from './laneOffset.js';
+import { parseGtfsTime, secondsSinceMidnightLocal, serviceIdsActiveOn } from './schedule.js';
 
 // The route's path with cumulative along-track distance in metres at every point, and which
 // point is each station.
-function buildRouteGeometry(routeId) {
-  return getRoutePath(routeId).then(({ points, stopIndexes }) => {
+function buildRouteGeometry(map, routeId) {
+  return Promise.all([getRoutePath(routeId), createLaneShift(map, routeId)]).then(([{ points, stopIndexes }, laneShift]) => {
     const latLngs = points.map(([lat, lng]) => L.latLng(lat, lng));
     const cumulative = [0];
     for (let index = 1; index < latLngs.length; index += 1) {
       cumulative.push(cumulative[index - 1] + latLngs[index - 1].distanceTo(latLngs[index]));
     }
-    return { stopIndexes, latLngs, cumulative, totalMeters: cumulative[cumulative.length - 1] ?? 0 };
+    return { stopIndexes, latLngs, laneShift, cumulative, totalMeters: cumulative[cumulative.length - 1] ?? 0 };
   });
 }
 
@@ -78,6 +37,16 @@ function pointAtDistance(geometry, meters) {
     }
   }
   return latLngs[latLngs.length - 1];
+}
+
+// Like pointAtDistance, but carries straight on past either end, so a train standing at a
+// terminus keeps its full length instead of folding up.
+function pointOnExtendedTrack(geometry, meters) {
+  const { latLngs, totalMeters } = geometry;
+  if (meters >= 0 && meters <= totalMeters) return pointAtDistance(geometry, meters);
+  const [end, inner] = meters < 0 ? [latLngs[0], latLngs[1]] : [latLngs[latLngs.length - 1], latLngs[latLngs.length - 2]];
+  const beyond = (meters < 0 ? -meters : meters - totalMeters) / inner.distanceTo(end);
+  return L.latLng(end.lat + (end.lat - inner.lat) * beyond, end.lng + (end.lng - inner.lng) * beyond);
 }
 
 // Vertices of the track between two along-track distances, endpoints included. Because
@@ -142,7 +111,7 @@ function drawTrail(layer, geometry, headMeters, direction) {
     const edgeB = tailMeters + step * (index + 1);
     const segmentPoints = pathBetweenDistances(geometry, Math.min(edgeA, edgeB), Math.max(edgeA, edgeB));
     if (segmentPoints.length < 2) continue;
-    L.polyline(segmentPoints, {
+    L.polyline(geometry.laneShift(segmentPoints), {
       color: trailColor,
       weight: trailWidth,
       opacity: 0.15 + (0.75 * (index + 1)) / TRAIL_SEGMENTS,
@@ -165,7 +134,7 @@ export function startTrainAnimation(map) {
     const trips = allTrips.filter((trip) => activeServiceIds.has(trip.serviceId));
     const routeIds = [...new Set(trips.map((trip) => trip.routeId))];
 
-    return Promise.all(routeIds.map((routeId) => buildRouteGeometry(routeId))).then((geometries) => {
+    return Promise.all(routeIds.map((routeId) => buildRouteGeometry(map, routeId))).then((geometries) => {
       const geometryByRoute = new Map(routeIds.map((routeId, index) => [routeId, geometries[index]]));
 
       // notify=false is used when only marker visibility changed, so redrawing cannot
@@ -188,7 +157,7 @@ export function startTrainAnimation(map) {
 
           drawTrail(layer, geometry, position.meters, position.direction);
           if (!markersHidden) {
-            L.circleMarker(headPoint, {
+            L.circleMarker(geometry.laneShift([headPoint])[0], {
               radius: 6,
               color: '#000',
               weight: 2,
@@ -196,7 +165,13 @@ export function startTrainAnimation(map) {
               fillOpacity: 1,
             }).addTo(layer);
           }
-          positions.push({ tripId: trip.tripId, routeId: trip.routeId, latLng: headPoint });
+          positions.push({
+            tripId: trip.tripId,
+            routeId: trip.routeId,
+            latLng: headPoint,
+            // Where the track is this many metres behind the front of the train, so carriages follow curves.
+            pointBehind: (meters) => pointOnExtendedTrack(geometry, position.meters - position.direction * meters),
+          });
         });
 
         if (notify) subscribers.forEach((subscriber) => subscriber(positions));
@@ -204,6 +179,8 @@ export function startTrainAnimation(map) {
 
       tick();
       timer = window.setInterval(tick, animationTickMs);
+      // Side-by-side spacing depends on zoom, so redraw at once instead of waiting for the next tick.
+      map.on('zoomend', () => tick());
 
       return {
         layer,

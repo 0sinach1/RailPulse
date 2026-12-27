@@ -7,6 +7,7 @@ import { renderLines } from './lines.js';
 import { renderStations } from './stations.js';
 import { startTrainAnimation } from './trainAnimation.js';
 import { createTrain3DLayer } from './train3DLayer.js';
+import { renderLegend } from './legend.js';
 import { getUnlocatedStations } from './dataService.js';
 
 function showNotice(text) {
@@ -19,7 +20,7 @@ function showNotice(text) {
 
 createMap('map')
   .then((map) =>
-    Promise.all([renderLines(map), renderStations(map), getUnlocatedStations()]).then(([lines, stations, unlocated]) => {
+    Promise.all([renderLines(map), renderStations(map), getUnlocatedStations(), renderLegend(map)]).then(([lines, stations, unlocated]) => {
       fitToBounds(map, lines.flatMap((line) => line.latLngs));
 
       if (unlocated.length > 0) {

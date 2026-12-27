@@ -3,16 +3,19 @@
 // trainAnimation.js (the 2D trail) so either can be worked on independently.
 // Reads: train positions from trainAnimation's subscribe(). Writes: nothing.
 //
-// three.js and the model are loaded lazily on first zoom-in, so a zoomed-out map on a
-// metered phone connection never pays for them.
+// three.js is loaded lazily on first zoom-in, so a zoomed-out map on a metered phone
+// connection never pays for it.
 
-import { train3DZoomThreshold, train3DModelUrl } from './config.js';
+import { train3DZoomThreshold } from './config.js';
+import { buildLocomotive, buildCoach, LOCO_LENGTH, COACH_LENGTH, COUPLING_GAP } from './trainModel.js';
 
 const THREE_MODULE_URL = 'https://unpkg.com/three@0.160.1/build/three.module.min.js';
-// GLTFLoader imports the bare specifier 'three', resolved by the import map in map/index.html.
-const GLTF_LOADER_URL = 'https://unpkg.com/three@0.160.1/examples/jsm/loaders/GLTFLoader.js';
 
-const TRAIN_PIXEL_SIZE = 60;
+const COACHES_PER_TRAIN = 2;
+// Lean of the view: a point this many pixels up is drawn LEAN times as far north, which shows the
+// train's side and face as well as its roof while keeping its wheels exactly on the mapped track.
+const LEAN = 0.85;
+const CAMERA_HEIGHT = 200;
 
 let threePromise = null;
 
@@ -21,36 +24,19 @@ function loadThree() {
   return threePromise;
 }
 
-// Stand-in used until the project owner picks a .glb asset (PHASE1_MAP.md leaves that
-// choice to them). Deliberately a few dozen triangles.
-function buildPlaceholderTrain(THREE) {
-  const group = new THREE.Group();
-  const body = new THREE.Mesh(
-    new THREE.BoxGeometry(TRAIN_PIXEL_SIZE, TRAIN_PIXEL_SIZE * 0.4, TRAIN_PIXEL_SIZE * 0.45),
-    new THREE.MeshLambertMaterial({ color: 0xf5f5f5 })
-  );
-  const cab = new THREE.Mesh(
-    new THREE.BoxGeometry(TRAIN_PIXEL_SIZE * 0.3, TRAIN_PIXEL_SIZE * 0.22, TRAIN_PIXEL_SIZE * 0.42),
-    new THREE.MeshLambertMaterial({ color: 0x1e90ff })
-  );
-  cab.position.set(TRAIN_PIXEL_SIZE * 0.34, TRAIN_PIXEL_SIZE * 0.3, 0);
-  group.add(body, cab);
-  return group;
-}
-
-function loadTrainMesh(THREE) {
-  if (!train3DModelUrl) return Promise.resolve(buildPlaceholderTrain(THREE));
-  return import(GLTF_LOADER_URL)
-    .then(({ GLTFLoader }) => new GLTFLoader().loadAsync(train3DModelUrl))
-    .then((gltf) => {
-      const model = gltf.scene;
-      const size = new THREE.Box3().setFromObject(model).getSize(new THREE.Vector3());
-      const scale = TRAIN_PIXEL_SIZE / Math.max(size.x, size.y, size.z, 1);
-      model.scale.setScalar(scale);
-      return model;
-    })
-    // A missing or broken model must not take the map down with it.
-    .catch(() => buildPlaceholderTrain(THREE));
+// The vehicles of one train, front to back, each with its distance behind the train's nose.
+function buildTrain(THREE) {
+  const vehicles = [{ mesh: buildLocomotive(THREE), length: LOCO_LENGTH }];
+  const coach = buildCoach(THREE);
+  for (let index = 0; index < COACHES_PER_TRAIN; index += 1) {
+    vehicles.push({ mesh: coach.clone(), length: COACH_LENGTH });
+  }
+  let nose = 0;
+  vehicles.forEach((vehicle) => {
+    vehicle.nose = nose;
+    nose += vehicle.length + COUPLING_GAP;
+  });
+  return vehicles;
 }
 
 export function createTrain3DLayer(map, animation) {
@@ -62,12 +48,12 @@ export function createTrain3DLayer(map, animation) {
   let scene = null;
   let renderer = null;
   let camera = null;
-  let templateMesh = null;
+  let three = null;
   let loading = false;
   // Terminal: set once WebGL or the module load fails, so render() stops retrying.
   let unavailable = false;
   let positions = [];
-  const meshesByTrip = new Map();
+  const trainsByTrip = new Map();
 
   function isActive() {
     return map.getZoom() >= train3DZoomThreshold;
@@ -77,37 +63,35 @@ export function createTrain3DLayer(map, animation) {
     if (!renderer || !camera) return;
     const { x: width, y: height } = map.getSize();
     renderer.setSize(width, height, false);
+    // Screen y grows downward, so the scene uses y = -screenY and stays right-handed.
     camera.left = 0;
     camera.right = width;
     camera.top = 0;
-    camera.bottom = height;
+    camera.bottom = -height;
     camera.updateProjectionMatrix();
+    const lean = new three.Matrix4().set(1, 0, 0, 0, 0, 1, LEAN, LEAN * CAMERA_HEIGHT, 0, 0, 1, 0, 0, 0, 0, 1);
+    camera.projectionMatrix.multiply(lean);
+    camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
   }
 
   function ensureScene() {
     if (scene || loading) return Promise.resolve();
     loading = true;
     return loadThree()
-      .then((THREE) =>
-        loadTrainMesh(THREE).then((template) => {
-          const { x: width, y: height } = map.getSize();
-          scene = new THREE.Scene();
-          camera = new THREE.OrthographicCamera(0, width, 0, height, -1000, 1000);
-          camera.position.z = 500;
-          scene.add(new THREE.AmbientLight(0xffffff, 0.8));
-          const light = new THREE.DirectionalLight(0xffffff, 0.7);
-          light.position.set(-1, -1, 1);
-          scene.add(light);
+      .then((THREE) => {
+        three = THREE;
+        renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+        camera = new THREE.OrthographicCamera(0, 1, 0, -1, 1, CAMERA_HEIGHT + 10);
+        camera.position.z = CAMERA_HEIGHT;
+        resize();
 
-          // Screen-space Y grows downward; flip so the model is not upside down.
-          template.scale.y *= -1;
-          templateMesh = template;
-
-          renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
-          renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-          resize();
-        })
-      )
+        scene = new THREE.Scene();
+        scene.add(new THREE.AmbientLight(0xffffff, 1.9));
+        const light = new THREE.DirectionalLight(0xffffff, 1.7);
+        light.position.set(-0.3, -0.8, 1);
+        scene.add(light);
+      })
       .catch(() => {
         // WebGL unavailable or CDN unreachable: the 2D markers stay, nothing else breaks.
         unavailable = true;
@@ -118,24 +102,36 @@ export function createTrain3DLayer(map, animation) {
       });
   }
 
-  // One mesh per active trip, so no train vanishes when the 2D markers are hidden.
-  function syncMeshes() {
+  // Sets each vehicle on the track by its two ends, so the train bends through curves.
+  function placeTrain(vehicles, position) {
+    const center = map.getCenter();
+    const metersPerPixel = map.distance(center, map.unproject(map.project(center).add([100, 0]))) / 100;
+    const screenPoint = (pixelsBehind) => map.latLngToContainerPoint(position.pointBehind(pixelsBehind * metersPerPixel));
+    vehicles.forEach(({ mesh, length, nose }) => {
+      const front = screenPoint(nose);
+      const back = screenPoint(nose + length);
+      mesh.position.set((front.x + back.x) / 2, -(front.y + back.y) / 2, 0);
+      mesh.rotation.z = Math.atan2(back.y - front.y, front.x - back.x);
+    });
+  }
+
+  // One train per active trip, so none vanishes when the 2D markers are hidden.
+  function syncTrains() {
     const activeTripIds = new Set(positions.map((position) => position.tripId));
-    meshesByTrip.forEach((mesh, tripId) => {
+    trainsByTrip.forEach((vehicles, tripId) => {
       if (activeTripIds.has(tripId)) return;
-      scene.remove(mesh);
-      meshesByTrip.delete(tripId);
+      vehicles.forEach(({ mesh }) => scene.remove(mesh));
+      trainsByTrip.delete(tripId);
     });
 
     positions.forEach((position) => {
-      let mesh = meshesByTrip.get(position.tripId);
-      if (!mesh) {
-        mesh = templateMesh.clone(true);
-        scene.add(mesh);
-        meshesByTrip.set(position.tripId, mesh);
+      let vehicles = trainsByTrip.get(position.tripId);
+      if (!vehicles) {
+        vehicles = buildTrain(three);
+        vehicles.forEach(({ mesh }) => scene.add(mesh));
+        trainsByTrip.set(position.tripId, vehicles);
       }
-      const point = map.latLngToContainerPoint(position.latLng);
-      mesh.position.set(point.x, point.y, 0);
+      placeTrain(vehicles, position);
     });
   }
 
@@ -164,7 +160,7 @@ export function createTrain3DLayer(map, animation) {
 
     canvas.style.display = 'block';
     animation.setMarkersHidden(positions.length > 0);
-    syncMeshes();
+    syncTrains();
     renderer.render(scene, camera);
   }
 

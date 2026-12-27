@@ -12,6 +12,10 @@ export function createMap(elementId) {
       attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
     }).addTo(map);
 
+    // The notice bar appears after load and shrinks the map. Leaflet only notices window
+    // resizes, and a stale size puts the 3D train beside its track.
+    new ResizeObserver(() => map.invalidateSize()).observe(map.getContainer());
+
     return map;
   });
 }
